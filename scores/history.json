@@ -195,8 +195,8 @@
   },
   {
     "label": "strings",
-    "timestamp": "2026-10-01T19:03:18.907483+00:00",
-    "passed": 240,
+    "timestamp": "2026-10-01T19:22:15.650048+00:00",
+    "passed": 246,
     "total": 693,
     "areas": {
       "lexer": {
@@ -220,7 +220,7 @@
         "total": 37
       },
       "tables": {
-        "passed": 37,
+        "passed": 43,
         "total": 121
       },
       "inline-tables": {
@@ -333,9 +333,15 @@
       "invalid/key/end-in-escape",
       "invalid/key/escape",
       "invalid/key/hash",
+      "invalid/key/multiline-key-01",
+      "invalid/key/multiline-key-02",
+      "invalid/key/multiline-key-03",
+      "invalid/key/multiline-key-04",
       "invalid/key/newline-01",
       "invalid/key/newline-02",
       "invalid/key/newline-03",
+      "invalid/key/newline-04",
+      "invalid/key/newline-05",
       "invalid/key/newline-06",
       "invalid/key/no-eol-03",
       "invalid/key/only-int",

@@ -187,6 +187,24 @@ class _Parser:
 
     def _parse_quoted_key_value(self, result: dict) -> None:
         """Parse a quoted-key = value pair and store in result."""
+        # Quoted keys must only be single-line basic or literal strings.
+        # Reject multi-line quotes (""" or ''') immediately.
+        ch = self._peek()
+        if ch == '"':
+            if (self.pos + 2 < self._len
+                    and self.text[self.pos + 1] == '"'
+                    and self.text[self.pos + 2] == '"'):
+                self._error(
+                    "multi-line strings are not allowed as quoted keys"
+                )
+        elif ch == "'":
+            if (self.pos + 2 < self._len
+                    and self.text[self.pos + 1] == "'"
+                    and self.text[self.pos + 2] == "'"):
+                self._error(
+                    "multi-line strings are not allowed as quoted keys"
+                )
+
         # Record key start for duplicate-key check
         key_line = self._line
         key_col = self._col
@@ -460,7 +478,15 @@ class _Parser:
         """Parse a triple-quoted multi-line basic string."""
         # Already consumed opening """
         parts: list[str] = []
-        i = 0  # track quote run length
+
+        # Trim the newline immediately after opening """ in the raw input,
+        # before decoding escapes. This must happen on the raw bytes, not
+        # after escape decoding (to avoid stripping decoded escape chars).
+        if not self._at_end() and self._peek() == '\r' and self._peek(1) == '\n':
+            # CRLF — _advance() handles it in one call
+            self._advance()
+        elif not self._at_end() and self._peek() == '\n':
+            self._advance()
 
         while True:
             if self._at_end():
@@ -492,6 +518,8 @@ class _Parser:
                         # 3+ consecutive quotes inside the string is an error
                         # Reset to start of quote run and error
                         self.pos = save_pos
+                        self._line = save_line
+                        self._col = save_col
                         self._error("3 or more consecutive quotes in multi-line string")
                     else:
                         # quote_count is 3, 4, or 5
@@ -501,7 +529,7 @@ class _Parser:
                         for _ in range(leading_quotes):
                             parts.append('"')
                         # The remaining 3 quotes are the closing delimiter
-                        return self._finalize_multiline_basic(parts)
+                        return "".join(parts)
                 else:
                     # 1 or 2 quotes preserved, reset and continue
                     self.pos = save_pos
@@ -567,8 +595,7 @@ class _Parser:
                 if ch == '\r':
                     if self._peek(1) == '\n':
                         parts.append('\r\n')
-                        self._advance()
-                        self._advance()
+                        self._advance()  # advances past \r\n in one call
                     else:
                         self._error("bare CR not allowed in multi-line string")
                 elif self._is_control_char_multiline(cp):
@@ -579,26 +606,26 @@ class _Parser:
                     self._advance()
 
     def _finalize_multiline_basic(self, parts: list[str]) -> str:
-        r'''Trim leading newline and handle the final quote sequence.
+        r'''Return the assembled parts joined as the string result.
 
         Called after consuming the closing delimiter. The trailing one or two
         quote characters (before the closing delimiter) have already been
-        added to parts.
+        added to parts. Leading newline trimming is now done in the parser
+        itself before escape decoding.
         '''
-        result = "".join(parts)
-
-        # Trim the newline immediately after opening """ if present
-        if result.startswith('\n'):
-            result = result[1:]
-        elif result.startswith('\r\n'):
-            result = result[2:]
-
-        return result
+        return "".join(parts)
 
     def _parse_multiline_literal_string(self) -> str:
         """Parse a triple-single-quoted multi-line literal string."""
         # Already consumed opening '''
         parts: list[str] = []
+
+        # Trim the newline immediately after opening ''' in the raw input,
+        # before any processing (for consistency with multiline basic).
+        if not self._at_end() and self._peek() == '\r' and self._peek(1) == '\n':
+            self._advance()
+        elif not self._at_end() and self._peek() == '\n':
+            self._advance()
 
         while True:
             if self._at_end():
@@ -610,6 +637,8 @@ class _Parser:
             if ch == "'":
                 quote_count = 0
                 save_pos = self.pos
+                save_line = self._line
+                save_col = self._col
                 while not self._at_end() and self._peek() == "'":
                     quote_count += 1
                     self._advance()
@@ -622,6 +651,8 @@ class _Parser:
                     #   N>=6 → ERROR (3+ consecutive quotes inside)
                     if quote_count >= 6:
                         self.pos = save_pos
+                        self._line = save_line
+                        self._col = save_col
                         self._error("3 or more consecutive quotes in multi-line string")
                     else:
                         # N=4: 1 quote content + closing
@@ -629,19 +660,22 @@ class _Parser:
                         leading_quotes = quote_count - 3
                         for _ in range(leading_quotes):
                             parts.append("'")
-                        return self._finalize_multiline_literal(parts)
+                        return "".join(parts)
                 else:
-                    # 1 or 2 quotes preserved
+                    # 1 or 2 quotes preserved, reset and continue
+                    self.pos = save_pos
+                    self._line = save_line
+                    self._col = save_col
                     for _ in range(quote_count):
                         parts.append("'")
+                        self._advance()
                     continue  # don't advance again at bottom of loop
             else:
                 cp = ord(ch)
                 if ch == '\r':
                     if self._peek(1) == '\n':
                         parts.append('\r\n')
-                        self._advance()
-                        self._advance()
+                        self._advance()  # advances past \r\n in one call
                     else:
                         self._error("bare CR not allowed in multi-line string")
                 # In multi-line literal strings, LF (U+000A) is allowed.
@@ -653,13 +687,12 @@ class _Parser:
                     self._advance()
 
     def _finalize_multiline_literal(self, parts: list[str]) -> str:
-        """Trim leading newline for multi-line literal string."""
-        result = "".join(parts)
-        if result.startswith('\n'):
-            result = result[1:]
-        elif result.startswith('\r\n'):
-            result = result[2:]
-        return result
+        """Return the assembled parts joined as the string result.
+
+        Leading newline trimming is now done in the parser itself before
+        processing (for consistency with multiline basic).
+        """
+        return "".join(parts)
 
     # -- value dispatcher --
     # One clearly marked hook per value kind.  Areas are implemented
