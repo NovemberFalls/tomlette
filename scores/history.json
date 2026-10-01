@@ -54,8 +54,8 @@
   },
   {
     "label": "lexer",
-    "timestamp": "2026-10-01T15:39:06.970002+00:00",
-    "passed": 86,
+    "timestamp": "2026-10-01T16:51:27.406650+00:00",
+    "passed": 87,
     "total": 693,
     "areas": {
       "lexer": {
@@ -91,7 +91,7 @@
         "total": 24
       },
       "redefinition": {
-        "passed": 0,
+        "passed": 1,
         "total": 54
       },
       "spec": {
@@ -155,6 +155,7 @@
       "invalid/key/bare-invalid-character-02",
       "invalid/key/dot",
       "invalid/key/dotdot",
+      "invalid/key/duplicate-keys-02",
       "invalid/key/empty",
       "invalid/key/escape",
       "invalid/key/hash",

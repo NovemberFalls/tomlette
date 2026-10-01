@@ -200,6 +200,9 @@ class _Parser:
         After the value, expects end-of-line (LF or CRLF, bare comment, or
         EOF).
         """
+        # Record the key's start line/col for R4 (duplicate-key errors).
+        key_line = self._line
+        key_col = self._col
         key = self._parse_key()
         self._skip_ws()
 
@@ -219,6 +222,11 @@ class _Parser:
             self._error("missing value")
 
         value = self._parse_value()
+
+        # Duplicate-key check (CONTRACT §3: never silently accept; R4).
+        if key in result:
+            raise TOMLDecodeError("duplicate key", key_line, key_col)
+
         result[key] = value
 
         # After value: skip trailing whitespace, expect EOL or EOF
