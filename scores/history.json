@@ -1,0 +1,55 @@
+[
+  {
+    "label": "baseline",
+    "timestamp": "2026-10-01T13:50:02.697129+00:00",
+    "passed": 0,
+    "total": 693,
+    "areas": {
+      "lexer": {
+        "passed": 0,
+        "total": 43
+      },
+      "strings": {
+        "passed": 0,
+        "total": 124
+      },
+      "numbers": {
+        "passed": 0,
+        "total": 95
+      },
+      "datetimes": {
+        "passed": 0,
+        "total": 79
+      },
+      "arrays": {
+        "passed": 0,
+        "total": 37
+      },
+      "tables": {
+        "passed": 0,
+        "total": 121
+      },
+      "inline-tables": {
+        "passed": 0,
+        "total": 40
+      },
+      "array-tables": {
+        "passed": 0,
+        "total": 24
+      },
+      "redefinition": {
+        "passed": 0,
+        "total": 54
+      },
+      "spec": {
+        "passed": 0,
+        "total": 62
+      },
+      "error-positions": {
+        "passed": 0,
+        "total": 14
+      }
+    },
+    "passing": []
+  }
+]
