@@ -124,8 +124,86 @@ def _value_to_tagged(v):
     raise TypeError(f"unsupported type: {type(v)}")
 
 
+_TAGGED_LEAF_TYPES = {
+    "bool", "integer", "float", "string",
+    "date-local", "time-local", "datetime-local", "datetime",
+}
+
+
+def _is_tagged_leaf(v) -> bool:
+    """A tagged leaf is exactly ``{"type": <known type>, "value": <str>}``.
+
+    A plain object is never a leaf, even if it happens to be a table with
+    ``type``/``value`` keys: in tagged form every entry of a plain object
+    is itself tagged (a dict or list), so ``v["type"]`` / ``v["value"]``
+    of a plain object are never bare strings.
+    """
+    return (
+        isinstance(v, dict)
+        and set(v) == {"type", "value"}
+        and isinstance(v["type"], str)
+        and v["type"] in _TAGGED_LEAF_TYPES
+        and isinstance(v["value"], str)
+    )
+
+
 def _compare_tagged(expected, got) -> tuple[bool, str]:
-    """Compare two tagged structures. Returns (match, reason)."""
+    """Compare two tagged structures. Returns (match, reason).
+
+    Both sides must be produced by ``_value_to_tagged``. Comparison is
+    type-aware: bool != int, datetime != datetime-local, nan != finite,
+    deep object/array equality.
+    """
+    # Leaf tagged value first: a dict is ambiguous (plain object vs tagged
+    # leaf), so classify leaves before structural comparison.
+    if _is_tagged_leaf(expected) and _is_tagged_leaf(got):
+        et, ev = expected["type"], expected["value"]
+        gt, gv = got["type"], got["value"]
+        if et != gt:
+            return False, f"type tag mismatch: {et} vs {gt}"
+        if et == "string":
+            ok = ev == gv
+            return ok, "" if ok else f"string mismatch: {ev!r} vs {gv!r}"
+        if et == "bool":
+            ok = ev == gv
+            return ok, "" if ok else f"bool mismatch: {ev!r} vs {gv!r}"
+        if et == "integer":
+            ok = int(ev) == int(gv)
+            return ok, "" if ok else f"integer mismatch: {ev} vs {gv}"
+        if et == "float":
+            if ev == "nan":
+                try:
+                    ok = math.isnan(float(gv))
+                except (ValueError, TypeError):
+                    return False, "expected nan, got non-numeric"
+            else:
+                try:
+                    ok = float(ev) == float(gv)
+                except (ValueError, TypeError):
+                    return False, f"float compare failed: {ev} vs {gv}"
+            return ok, "" if ok else f"float mismatch: {ev} vs {gv}"
+        if et == "datetime":
+            ed = datetime.fromisoformat(ev)
+            gd = datetime.fromisoformat(gv)
+            ok = ed == gd and ed.utcoffset() == gd.utcoffset()
+            return ok, "" if ok else "datetime mismatch: different instant or offset"
+        if et == "datetime-local":
+            ed = datetime.fromisoformat(ev)
+            gd = datetime.fromisoformat(gv)
+            ok = ed == gd
+            return ok, "" if ok else "datetime-local mismatch"
+        if et == "date-local":
+            ed = date.fromisoformat(ev)
+            gd = date.fromisoformat(gv)
+            ok = ed == gd
+            return ok, "" if ok else "date-local mismatch"
+        if et == "time-local":
+            ed = time.fromisoformat(ev)
+            gd = time.fromisoformat(gv)
+            ok = ed == gd
+            return ok, "" if ok else "time-local mismatch"
+        return False, f"unknown type tag: {et}"
+
     if isinstance(expected, dict):
         if not isinstance(got, dict):
             return False, f"expected object, got {type(got).__name__}"
@@ -148,50 +226,9 @@ def _compare_tagged(expected, got) -> tuple[bool, str]:
                 return False, f"[{i}]: {r}"
         return True, ""
 
-    # leaf tagged value
-    if (isinstance(expected, dict) and "type" in expected
-            and "value" in expected
-            and isinstance(got, dict) and "type" in got and "value" in got):
-        et, ev = expected["type"], expected["value"]
-        gt, gv = got["type"], got["value"]
-        if et != gt:
-            return False, f"type tag mismatch: {et} vs {gt}"
-        if et == "string":
-            return ev == gv, ""
-        if et == "bool":
-            return ev == gv, ""
-        if et == "integer":
-            return int(ev) == int(gv), ""
-        if et == "float":
-            if ev == "nan":
-                try:
-                    return math.isnan(float(gv)), ""
-                except (ValueError, TypeError):
-                    return False, "expected nan, got non-numeric"
-            try:
-                return float(ev) == float(gv), ""
-            except (ValueError, TypeError):
-                return False, f"float compare failed: {ev} vs {gv}"
-        if et == "datetime":
-            ed = datetime.fromisoformat(ev)
-            gd = datetime.fromisoformat(gv)
-            return ed == gd and ed.utcoffset() == gd.utcoffset(), ""
-        if et == "datetime-local":
-            ed = datetime.fromisoformat(ev)
-            gd = datetime.fromisoformat(gv)
-            return ed == gd, ""
-        if et == "date-local":
-            ed = date.fromisoformat(ev)
-            gd = date.fromisoformat(gv)
-            return ed == gd, ""
-        if et == "time-local":
-            ed = time.fromisoformat(ev)
-            gd = time.fromisoformat(gv)
-            return ed == gd, ""
-        return False, f"unknown type tag: {et}"
-
     # bare scalar
-    return expected == got, ""
+    ok = expected == got
+    return ok, "" if ok else f"mismatch: {expected!r} vs {got!r}"
 
 
 # ── case collection ────────────────────────────────────────────────────
@@ -246,7 +283,11 @@ def _run_suite_case(case_id: str) -> tuple[bool, str]:
             return False, f"unexpected exception (should be TOMLDecodeError): {type(exc).__name__}: {exc}"
 
     if is_valid:
-        # Compare result with expected JSON
+        # Compare result with expected JSON. The expected file is ALREADY in
+        # toml-test's tagged form (scalars are {"type", "value"} objects;
+        # tables and arrays are plain objects/lists) — see e.g.
+        # tests/toml-test/valid/array/array.json.  Tag ONLY the parse result
+        # so both sides share the tagged shape for _compare_tagged.
         try:
             expected_json = json.loads(json_path.read_text("utf-8"))
         except FileNotFoundError:
@@ -256,7 +297,7 @@ def _run_suite_case(case_id: str) -> tuple[bool, str]:
 
         tagged = _value_to_tagged(result)
         matched, reason = _compare_tagged(expected_json, tagged)
-        return matched, reason if matched else reason
+        return matched, "" if matched else reason
     else:
         return False, "invalid case should raise TOMLDecodeError but did not"
 
