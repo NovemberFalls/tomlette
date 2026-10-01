@@ -22,8 +22,9 @@ Exports three public symbols:
 | Symbol | Purpose |
 |--------|---------|
 | `TOMLDecodeError(msg, line, col)` | A `ValueError` subclass with `.msg`, `.line`, `.col` attrs |
-| `load(fp: BinaryIO) -> dict` | Reads bytes, decodes strict UTF-8 (rejects bad UTF-8, surrogates,
-  in-text BOM), then delegates to `_Parser` |
+| `load(fp: BinaryIO) -> dict` | Reads bytes, decodes strict UTF-8 (rejects bad
+   UTF-8, surrogates; strips a single leading BOM; allows U+FEFF in-text),
+   then delegates to `_Parser` |
 | `loads(s: str) -> dict` | Delegates to `_Parser` |
 
 ### `tomlette/_parser.py`

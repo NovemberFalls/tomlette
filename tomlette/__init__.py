@@ -11,13 +11,14 @@ __all__ = ["loads", "load", "TOMLDecodeError"]
 def load(fp) -> dict:
     """Parse TOML from a binary file object and return a dict.
 
-    Reads all bytes, decodes strict UTF-8, and delegates to the internal
-    parser.  Invalid UTF-8, surrogate code points, and BOM in non-start
-    position all raise :class:`TOMLDecodeError` with a real (line, col).
+    Reads all bytes, decodes strict UTF-8 (rejecting bad UTF-8 and surrogate
+    code points with a real (line, col)), and delegates to the internal
+    parser.  A single leading UTF-8 BOM (``\xef\xbb\xbf``) is stripped;
+    U+FEFF appearing later in the text is allowed (e.g. inside comments).
 
     Raises:
         TOMLDecodeError: When the input is invalid UTF-8 or contains a
-            forbidden BOM / surrogate.
+            surrogate code point.
     """
     data = fp.read()
 
@@ -46,11 +47,6 @@ def load(fp) -> dict:
             raise TOMLDecodeError(
                 "surrogate code point not allowed", line, col
             )
-
-        # Check for BOM anywhere in the text (after stripping initial BOM)
-        if cp == 0xFEFF:
-            line, col = _index_to_line_col(text, i)
-            raise TOMLDecodeError("BOM not allowed", line, col)
 
     return _Parser(text).parse()
 
