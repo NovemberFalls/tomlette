@@ -1,7 +1,5 @@
 """tests/test_basics.py — minimal sanity checks for the scaffold."""
 
-import importlib
-import json
 import subprocess
 import sys
 
@@ -31,21 +29,11 @@ def test_decode_error_attributes():
 
 
 def test_baseline_score():
-    """Running suite_score --record then --check baseline must exit 0."""
-    # Record first (idempotent — upserts same label)
-    r1 = subprocess.run(
-        [sys.executable, "scripts/suite_score.py", "--record", "baseline"],
-        cwd=str(__import__("pathlib").Path(__file__).resolve().parent.parent),
-        capture_output=True,
-        text=True,
-    )
-    assert r1.returncode == 0, f"record failed: {r1.stderr}"
-
-    # Now check
-    r2 = subprocess.run(
+    """Running suite_score --check baseline must exit 0."""
+    r = subprocess.run(
         [sys.executable, "scripts/suite_score.py", "--check", "baseline"],
         cwd=str(__import__("pathlib").Path(__file__).resolve().parent.parent),
         capture_output=True,
         text=True,
     )
-    assert r2.returncode == 0, f"check failed: {r2.stderr}\n{r2.stdout}"
+    assert r.returncode == 0, f"check failed: {r.stderr}\n{r.stdout}"
