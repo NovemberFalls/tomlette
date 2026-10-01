@@ -225,19 +225,30 @@ class _Parser:
         ch = self._peek()
 
         # ── booleans (implemented) ───────────────────────────────────
+        # Read the full bare word and require an exact match so that
+        # inputs like "falsey" or "truer" report the error at the first
+        # character of the value (R1), not at the trailing junk.
         if ch == "t":
-            if self.text[self.pos : self.pos + 4] == "true":
-                for _ in range(4):
-                    self._advance()
+            word_start = self.pos
+            err_line = self._line
+            err_col = self._col
+            while not self._at_end() and self._peek() in self._BARE_KEY_CHARS:
+                self._advance()
+            word = self.text[word_start : self.pos]
+            if word == "true":
                 return True
-            self._error("expected boolean")
+            raise TOMLDecodeError("expected boolean", err_line, err_col)
 
         if ch == "f":
-            if self.text[self.pos : self.pos + 5] == "false":
-                for _ in range(5):
-                    self._advance()
+            word_start = self.pos
+            err_line = self._line
+            err_col = self._col
+            while not self._at_end() and self._peek() in self._BARE_KEY_CHARS:
+                self._advance()
+            word = self.text[word_start : self.pos]
+            if word == "false":
                 return False
-            self._error("expected boolean")
+            raise TOMLDecodeError("expected boolean", err_line, err_col)
 
         # ── inf / nan (NOT YET IMPLEMENTED) ──────────────────────────
         if ch in "in":
