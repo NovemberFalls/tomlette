@@ -126,7 +126,11 @@ class _Parser:
                 break
 
     def _skip_comment(self) -> None:
-        """Skip from '#' to end of line (does NOT consume the line-ending)."""
+        """Skip from '#' to end of line (does NOT consume the line-ending).
+
+        Raises TOMLDecodeError for any control character other than tab
+        (U+0009) inside the comment, including a bare CR (U+000D).
+        """
         assert self._peek() == "#"
         self._advance()  # consume '#'
         while not self._at_end():
@@ -134,7 +138,16 @@ class _Parser:
             if ch == "\n":
                 break
             elif ch == "\r":
-                break  # bare CR or CRLF – stop
+                # Bare CR inside comment content is an error
+                raise TOMLDecodeError(
+                    "control character not allowed in comment", self._line, self._col
+                )
+            cp = ord(ch)
+            # Control characters forbidden except tab (U+0009)
+            if cp <= 0x08 or (0x0B <= cp <= 0x0C) or (0x0E <= cp <= 0x1F) or cp == 0x7F:
+                raise TOMLDecodeError(
+                    "control character not allowed in comment", self._line, self._col
+                )
             self._advance()
 
     # -- top-level parse --
@@ -154,6 +167,10 @@ class _Parser:
                 self._error("bare CR not allowed as line ending")
             elif ch in self._BARE_KEY_CHARS:
                 self._parse_key_value(result)
+            elif ch in '"\'':
+                raise NotImplementedError(
+                    "quoted keys not yet implemented"
+                )
             else:
                 if ch == "[":
                     raise NotImplementedError(
@@ -180,6 +197,13 @@ class _Parser:
         """
         key = self._parse_key()
         self._skip_ws()
+
+        # Dotted keys (a '.' after a bare key, with or without whitespace)
+        # are unsupported syntax.
+        if not self._at_end() and self._peek() == ".":
+            raise NotImplementedError(
+                "dotted keys not yet implemented"
+            )
 
         if self._at_end() or self._peek() != "=":
             self._error("expected '='")

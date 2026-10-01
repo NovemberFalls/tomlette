@@ -54,8 +54,8 @@
   },
   {
     "label": "lexer",
-    "timestamp": "2026-10-01T14:48:33.630369+00:00",
-    "passed": 120,
+    "timestamp": "2026-10-01T15:17:58.745916+00:00",
+    "passed": 86,
     "total": 693,
     "areas": {
       "lexer": {
@@ -63,7 +63,7 @@
         "total": 43
       },
       "strings": {
-        "passed": 9,
+        "passed": 5,
         "total": 124
       },
       "numbers": {
@@ -71,7 +71,7 @@
         "total": 95
       },
       "datetimes": {
-        "passed": 9,
+        "passed": 3,
         "total": 79
       },
       "arrays": {
@@ -79,7 +79,7 @@
         "total": 37
       },
       "tables": {
-        "passed": 41,
+        "passed": 23,
         "total": 121
       },
       "inline-tables": {
@@ -91,7 +91,7 @@
         "total": 24
       },
       "redefinition": {
-        "passed": 6,
+        "passed": 0,
         "total": 54
       },
       "spec": {
@@ -126,8 +126,6 @@
       "invalid/control/only-ff",
       "invalid/control/only-null",
       "invalid/control/only-vt",
-      "invalid/datetime/feb-29",
-      "invalid/datetime/feb-30",
       "invalid/datetime/only-T",
       "invalid/datetime/only-TZ",
       "invalid/datetime/only-Tdot",
@@ -149,7 +147,6 @@
       "invalid/float/leading-dot",
       "invalid/float/leading-us",
       "invalid/float/nan-capital",
-      "invalid/inline-table/overwrite-01",
       "invalid/integer/leading-us",
       "invalid/integer/leading-us-bin",
       "invalid/integer/leading-us-hex",
@@ -158,30 +155,13 @@
       "invalid/key/bare-invalid-character-02",
       "invalid/key/dot",
       "invalid/key/dotdot",
-      "invalid/key/dotted-redefine-table-01",
-      "invalid/key/dotted-redefine-table-02",
-      "invalid/key/duplicate-keys-06",
-      "invalid/key/duplicate-keys-07",
       "invalid/key/empty",
-      "invalid/key/end-in-escape",
       "invalid/key/escape",
       "invalid/key/hash",
-      "invalid/key/multiline-key-01",
-      "invalid/key/multiline-key-02",
-      "invalid/key/multiline-key-03",
-      "invalid/key/multiline-key-04",
       "invalid/key/newline-01",
-      "invalid/key/newline-02",
-      "invalid/key/newline-03",
-      "invalid/key/newline-04",
-      "invalid/key/newline-05",
       "invalid/key/newline-06",
-      "invalid/key/only-float",
       "invalid/key/only-int",
-      "invalid/key/only-str",
       "invalid/key/partial-quoted",
-      "invalid/key/quoted-unclosed-01",
-      "invalid/key/quoted-unclosed-02",
       "invalid/key/space",
       "invalid/key/special-character",
       "invalid/key/start-dot",
@@ -190,27 +170,13 @@
       "invalid/key/two-equals-03",
       "invalid/key/without-value-01",
       "invalid/key/without-value-02",
-      "invalid/key/without-value-03",
-      "invalid/key/without-value-04",
-      "invalid/key/without-value-05",
-      "invalid/key/without-value-06",
-      "invalid/key/without-value-07",
-      "invalid/local-date/feb-29",
-      "invalid/local-date/feb-30",
-      "invalid/local-datetime/feb-29",
-      "invalid/local-datetime/feb-30",
       "invalid/spec-1.0.0/key-value-pair-1",
       "invalid/spec-1.0.0/keys-2",
       "invalid/string/missing-quotes",
-      "invalid/string/no-close-02",
-      "invalid/string/no-close-04",
-      "invalid/string/no-close-06",
-      "invalid/string/no-close-08",
       "invalid/string/no-open-01",
       "invalid/string/no-open-03",
       "invalid/string/no-open-05",
       "invalid/string/no-open-07",
-      "invalid/table/append-with-dotted-keys-05",
       "valid/bool/bool",
       "valid/comment/noeol",
       "valid/comment/nonascii",
