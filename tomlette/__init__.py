@@ -2,41 +2,63 @@
 
 from __future__ import annotations
 
+from ._parser import TOMLDecodeError, _Parser, _index_to_line_col
 
-class TOMLDecodeError(ValueError):
-    """Exception raised when TOML parsing fails.
+# _index_to_line_col is part of the internal API used for error positions
+__all__ = ["loads", "load", "TOMLDecodeError"]
 
-    Attributes:
-        msg: Human-readable error message.
-        line: 1-based line number of the error.
-        col: 1-based column number (counting Unicode code points) of the error.
+
+def load(fp) -> dict:
+    """Parse TOML from a binary file object and return a dict.
+
+    Reads all bytes, decodes strict UTF-8, and delegates to the internal
+    parser.  Invalid UTF-8, surrogate code points, and BOM in non-start
+    position all raise :class:`TOMLDecodeError` with a real (line, col).
+
+    Raises:
+        TOMLDecodeError: When the input is invalid UTF-8 or contains a
+            forbidden BOM / surrogate.
     """
+    data = fp.read()
 
-    def __init__(self, msg: str, line: int, col: int) -> None:
-        super().__init__(f"{msg} (line {line}, column {col})")
-        self.msg = msg
-        self.line = line
-        self.col = col
+    # Strip UTF-8 BOM if present at start only
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
 
-    def __str__(self) -> str:
-        return f"{self.msg} (line {self.line}, column {self.col})"
+    # Strict UTF-8 decode
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        byte_pos = exc.start
+        # Decode the valid prefix to get character position
+        try:
+            prefix = data[:byte_pos].decode("utf-8")
+        except UnicodeDecodeError:
+            prefix = ""
+        line, col = _index_to_line_col(prefix, len(prefix))
+        raise TOMLDecodeError("invalid UTF-8 encoding", line, col)
+
+    # Check for surrogate code points
+    for i, ch in enumerate(text):
+        cp = ord(ch)
+        if 0xD800 <= cp <= 0xDFFF:
+            line, col = _index_to_line_col(text, i)
+            raise TOMLDecodeError(
+                "surrogate code point not allowed", line, col
+            )
+
+        # Check for BOM anywhere in the text (after stripping initial BOM)
+        if cp == 0xFEFF:
+            line, col = _index_to_line_col(text, i)
+            raise TOMLDecodeError("BOM not allowed", line, col)
+
+    return _Parser(text).parse()
 
 
 def loads(s: str) -> dict:
     """Parse a TOML string and return a dict.
 
     Raises:
-        NotImplementedError: This is the default — later tasks implement parsing.
         TOMLDecodeError: When the input is invalid TOML.
     """
-    raise NotImplementedError("parser not yet implemented")
-
-
-def load(fp) -> dict:
-    """Parse TOML from a binary file object and return a dict.
-
-    Raises:
-        NotImplementedError: This is the default — later tasks implement parsing.
-        TOMLDecodeError: When the input is invalid TOML.
-    """
-    raise NotImplementedError("parser not yet implemented")
+    return _Parser(s).parse()

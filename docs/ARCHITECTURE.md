@@ -1,0 +1,92 @@
+# Architecture
+
+## Overview
+
+tomlette is a hand-written recursive-descent TOML 1.0.0 parser built in
+incremental areas.  The public entry points (`tomlette.loads`,
+`tomlette.load`) are thin wrappers that decode the input and delegate to the
+internal parser class.
+
+## File layout
+
+```
+tomlette/
+├── __init__.py          # Public API: loads(), load(), TOMLDecodeError
+└── _parser.py           # Internal parser: _Parser class + helpers
+```
+
+### `tomlette/__init__.py`
+
+Exports three public symbols:
+
+| Symbol | Purpose |
+|--------|---------|
+| `TOMLDecodeError(msg, line, col)` | A `ValueError` subclass with `.msg`, `.line`, `.col` attrs |
+| `load(fp: BinaryIO) -> dict` | Reads bytes, decodes strict UTF-8 (rejects bad UTF-8, surrogates,
+  in-text BOM), then delegates to `_Parser` |
+| `loads(s: str) -> dict` | Delegates to `_Parser` |
+
+### `tomlette/_parser.py`
+
+Core parser module, organised as:
+
+1. **`_index_to_line_col(text, idx) -> (line, col)`** — pure helper that maps a
+   0-based character index to a 1-based ``(line, col)`` tuple.  Lines are broken
+   by LF or CRLF; bare CR does **not** start a new line.  Column counts Unicode
+   code points (each Python `str` character is one code point).
+
+2. **`_Parser` class** — cursor-based recursive-descent parser.
+
+   State: `text` (the decoded str), `pos` (integer cursor into `text`),
+   `_line` / `_col` (1-based, incrementally updated on every `_advance()`).
+
+   Public entry point:
+
+   - `parse() -> dict` — iterates over blank lines, comments, and
+     `key = value` pairs; returns a flat `dict`.
+
+   Private helpers (all advance the cursor):
+
+   | Method | Role |
+   |--------|------|
+   | `_skip_ws()` | skip space and tab |
+   | `_skip_ws_and_newlines()` | skip space, tab, LF, CRLF; stop on bare CR |
+   | `_skip_comment()` | skip from `#` to end of line (does not consume line-ending) |
+   | `_parse_key()` | read a bare key (`[A-Za-z0-9_-]+`) |
+   | `_parse_key_value(result)` | parse `key = value`, store in result, enforce EOL |
+   | `_parse_value()` | **value dispatcher** — one clearly marked hook per value kind |
+
+   Error helper:
+
+   - `_error(msg)` — raises `TOMLDecodeError(msg, self._line, self._col)`
+
+   Value dispatcher (`_parse_value`):
+
+   | Value kind | First character(s) | Hook status |
+   |------------|-------------------|-------------|
+   | Boolean | `t`, `f` | **implemented** (exact `true` / `false`) |
+   | inf / -inf / nan | `i`, `n` | NotImplementedError |
+   | Strings (basic, literal, multi-line) | `"`, `'` | NotImplementedError |
+   | Numbers (int, float, hex, oct, bin) | `0-9`, `+`, `-` | NotImplementedError |
+   | Arrays | `[` | NotImplementedError |
+   | Inline tables | `{` | NotImplementedError |
+   | Anything else | — | `TOMLDecodeError("invalid value")` |
+
+## Plugging in later areas
+
+Each later area extends `_parse_value()` (or the top-level loop in `parse()`):
+
+| Area | Where it plugs in | What it adds |
+|------|--------------------|-------------|
+| **strings** | `_parse_value()` | `'"'` / `"'"` → basic, multi-line basic, literal, multi-line literal strings |
+| **numbers** | `_parse_value()` | digits, `+`, `-` → integers, floats, hex/oct/bin, `inf`, `nan` |
+| **datetimes** | `_parse_value()` | date/time patterns (`YYYY-MM-DD`, `T`, `:`, fractional seconds, `Z`, `±hh:mm`) |
+| **arrays** | `_parse_value()` | `'['` → array of values, closing `']'` |
+| **inline-tables** | `_parse_value()` | `'{'` → inline-table key/value pairs, closing `'}'` |
+| **tables** | `parse()` loop | `'['` (single) → table header `[name]` with dotted key support |
+| **array-tables** | `parse()` loop | `'['` then `'['` → array-of-tables header `[[name]]` |
+| **redefinition** | `_parse_key_value()` + result handling | Track key ownership; raise `TOMLDecodeError` on duplicates / overwrites |
+
+The dispatcher in `_parse_value()` uses one `if` block per value kind, each
+clearly commented, so that implementing a new area is just replacing the
+`raise NotImplementedError(...)` with the real parsing code.
