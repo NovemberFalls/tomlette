@@ -386,7 +386,11 @@ def main() -> int:
             return 2
         i += 1
 
-    areas, results, failing, case_ids_to_areas, area_cases, actual_total = _score_all()
+    try:
+        areas, results, failing, case_ids_to_areas, area_cases, actual_total = _score_all()
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
     total_passed = sum(a["passed"] for a in areas.values())
     total_cases = sum(a["total"] for a in areas.values())
@@ -471,6 +475,9 @@ def main() -> int:
         for cid in sorted(results):
             ok, reason = results[cid]
             if not ok:
+                if show_area is not None:
+                    if case_ids_to_areas.get(cid) != show_area:
+                        continue
                 print(f"FAIL {cid}: {reason}")
     else:
         _print_areas(areas, total_passed, total_cases)
