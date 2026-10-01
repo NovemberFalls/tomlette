@@ -51,5 +51,146 @@
       }
     },
     "passing": []
+  },
+  {
+    "label": "lexer",
+    "timestamp": "2026-10-01T17:50:37.267247+00:00",
+    "passed": 87,
+    "total": 693,
+    "areas": {
+      "lexer": {
+        "passed": 43,
+        "total": 43
+      },
+      "strings": {
+        "passed": 5,
+        "total": 124
+      },
+      "numbers": {
+        "passed": 8,
+        "total": 95
+      },
+      "datetimes": {
+        "passed": 3,
+        "total": 79
+      },
+      "arrays": {
+        "passed": 0,
+        "total": 37
+      },
+      "tables": {
+        "passed": 23,
+        "total": 121
+      },
+      "inline-tables": {
+        "passed": 0,
+        "total": 40
+      },
+      "array-tables": {
+        "passed": 0,
+        "total": 24
+      },
+      "redefinition": {
+        "passed": 1,
+        "total": 54
+      },
+      "spec": {
+        "passed": 3,
+        "total": 62
+      },
+      "error-positions": {
+        "passed": 1,
+        "total": 14
+      }
+    },
+    "passing": [
+      "error-positions/tab-column",
+      "invalid/bool/almost-false",
+      "invalid/bool/almost-false-with-extra",
+      "invalid/bool/almost-true",
+      "invalid/bool/almost-true-with-extra",
+      "invalid/bool/capitalized-false",
+      "invalid/bool/capitalized-true",
+      "invalid/bool/just-f",
+      "invalid/bool/just-t",
+      "invalid/bool/mixed-case",
+      "invalid/bool/mixed-case-false",
+      "invalid/bool/mixed-case-true",
+      "invalid/bool/starting-same-false",
+      "invalid/bool/starting-same-true",
+      "invalid/bool/wrong-case-false",
+      "invalid/bool/wrong-case-true",
+      "invalid/control/bare-cr",
+      "invalid/control/bare-formfeed",
+      "invalid/control/bare-vertical-tab",
+      "invalid/control/only-ff",
+      "invalid/control/only-null",
+      "invalid/control/only-vt",
+      "invalid/datetime/only-T",
+      "invalid/datetime/only-TZ",
+      "invalid/datetime/only-Tdot",
+      "invalid/encoding/bad-codepoint",
+      "invalid/encoding/bad-utf8-at-end",
+      "invalid/encoding/bad-utf8-in-array",
+      "invalid/encoding/bad-utf8-in-comment",
+      "invalid/encoding/bad-utf8-in-multiline",
+      "invalid/encoding/bad-utf8-in-multiline-literal",
+      "invalid/encoding/bad-utf8-in-string",
+      "invalid/encoding/bad-utf8-in-string-literal",
+      "invalid/encoding/bom-not-at-start-01",
+      "invalid/encoding/bom-not-at-start-02",
+      "invalid/encoding/ideographic-space",
+      "invalid/encoding/utf16-bom",
+      "invalid/encoding/utf16-comment",
+      "invalid/encoding/utf16-key",
+      "invalid/float/inf-capital",
+      "invalid/float/leading-dot",
+      "invalid/float/leading-us",
+      "invalid/float/nan-capital",
+      "invalid/integer/leading-us",
+      "invalid/integer/leading-us-bin",
+      "invalid/integer/leading-us-hex",
+      "invalid/integer/leading-us-oct",
+      "invalid/key/bare-invalid-character-01",
+      "invalid/key/bare-invalid-character-02",
+      "invalid/key/dot",
+      "invalid/key/dotdot",
+      "invalid/key/duplicate-keys-02",
+      "invalid/key/empty",
+      "invalid/key/escape",
+      "invalid/key/hash",
+      "invalid/key/newline-01",
+      "invalid/key/newline-06",
+      "invalid/key/only-int",
+      "invalid/key/partial-quoted",
+      "invalid/key/space",
+      "invalid/key/special-character",
+      "invalid/key/start-dot",
+      "invalid/key/two-equals-01",
+      "invalid/key/two-equals-02",
+      "invalid/key/two-equals-03",
+      "invalid/key/without-value-01",
+      "invalid/key/without-value-02",
+      "invalid/spec-1.0.0/key-value-pair-1",
+      "invalid/spec-1.0.0/keys-2",
+      "invalid/string/missing-quotes",
+      "invalid/string/no-open-01",
+      "invalid/string/no-open-03",
+      "invalid/string/no-open-05",
+      "invalid/string/no-open-07",
+      "valid/bool/bool",
+      "valid/comment/noeol",
+      "valid/comment/nonascii",
+      "valid/empty-crlf",
+      "valid/empty-lf",
+      "valid/empty-nothing",
+      "valid/empty-space",
+      "valid/empty-tab",
+      "valid/key/numeric-01",
+      "valid/key/numeric-03",
+      "valid/key/numeric-06",
+      "valid/key/numeric-07",
+      "valid/spec-1.0.0/boolean-0"
+    ]
   }
 ]

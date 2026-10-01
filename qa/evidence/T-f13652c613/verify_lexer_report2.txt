@@ -1,0 +1,95 @@
+VERIFIER: lexer area (tomlette), independent execution, attempt-5 state.
+Repo working tree clean; HEAD a1f7496. All commands run in C:\Code\Personal\tomlette.
+=============================================================================
+GATE COMMANDS (all exit 0)
+=============================================================================
+$ python scripts/suite_score.py
+    lexer: 43/43  strings: 5/124  numbers: 8/95  datetimes: 3/79
+    arrays: 0/37  tables: 23/121  inline-tables: 0/40  array-tables: 0/24
+    redefinition: 1/54  spec: 3/62  error-positions: 1/14  total: 87/693  [exit 0]
+$ python scripts/suite_score.py --check lexer
+    lexer: 43/43 ... total: 87/693  [exit 0; no FAIL/regression lines]
+$ python -m pytest -q
+    3 passed in ~0.2s  [exit 0]
+$ python scripts/suite_score.py --failures --area lexer
+    lexer: 43/43 ... (no FAIL lines)  [exit 0]
+=============================================================================
+INDEPENDENT CASE-LEVEL VERIFICATION (my verify_lexer2.py, explicit exception-type
+capture, 43/43 lexer cases)
+=============================================================================
+  8  valid  -> ALL parsed to the EXPECTED tagged value (type-aware _compare_tagged):
+      valid/bool/bool -> {'t':True,'f':False}; valid/comment/noeol,nonascii -> {};
+      valid/empty-{crlf,lf,nothing,space,tab} -> {}
+  35 invalid -> ALL raise TOMLDecodeError (checked exception TYPE per case):
+      0 NotImplementedError, 0 silently parsed, 0 other exception.
+  => 43/43 pass for the RIGHT reasons.
+=============================================================================
+R1 boolean position (attempt-1 defect, re-verified on real + synthetic)
+=============================================================================
+  starting-same-false  -> TDE line=1 col=27 'expected boolean'  (value first char)
+  starting-same-true   -> TDE line=1 col=27 'expected boolean'
+  18 synthetics 'a = <bad>' (falsey truer tru fals falsify falsE trUe t f
+      almost-* True FALSE ...) -> ALL TDE line=1 col=5 (value first char)
+  a = true -> {'a':True}; a = false -> {'a':False}
+  a = true b -> TDE line=1 col=10 'expected end of line or comment' (R3)
+=============================================================================
+CRLF comments & bare-CR position (attempt-5 approver demands, hop-5 fix)
+=============================================================================
+  # c\r\na = true\r\n      -> {'a':True}   (OK)
+  a = true # c\r\n         -> {'a':True}   (OK)
+  # c\r\n                  -> {}          (OK)
+  # leading comment\r\n... -> {'a':True}   (OK)
+  invalid/control/bare-cr.toml bytes =
+      b'# ...character\r\n\r'  -> TDE line=2 col=1 'bare CR not allowed as line
+      ending'  (the REAL bare CR at line 2, NOT the CRLF CR at line 1 col 73)
+=============================================================================
+Control chars in comments (hop-3 fix)
+=============================================================================
+  #\x00\n -> TDE 1,2 ; #\x1b\n -> TDE 1,2 ; #a\rb -> TDE 1,3 (bare CR);
+  #a\x01c\n -> TDE 1,3 ; #\x7f\n -> TDE 1,2 ;  # a \t b\n -> {} (tab allowed)
+=============================================================================
+Unsupported KEY / HEADER syntax -> NotImplementedError (rule 3, hop-3 fix)
+=============================================================================
+  "quoted"=true, 'quoted'=true  -> NIE
+  a.b = true, a . b = true      -> NIE
+  [foo], [[foo]]                -> NIE
+=============================================================================
+Unsupported VALUE syntax -> NotImplementedError (rule 3)
+=============================================================================
+  strings, int, float, +,-, 0x/0o/0b, inf/-inf/nan, date-looking, [..], {}
+    -> all NIE (none silently parsed)
+=============================================================================
+Encoding strictness (load/BytesIO)
+=============================================================================
+  leading BOM -> {'a':True} (stripped); in-text BOM -> TDE 1,5 'BOM not allowed';
+  bad utf8 mid -> TDE 1,5; bad utf8 end -> TDE 1,10; utf16-le(bom/nobom) -> TDE;
+  surrogate half -> TDE; surrogate str -> TDE
+=============================================================================
+POSITIONS & SILENT-PARSE
+=============================================================================
+  Every TDE carries real (line>=1, col>=1): 0 bad positions.
+  No silent-parse of any invalid lexer case: 0 silently parsed.
+=============================================================================
+PROTECTED PATHS / DEPS
+=============================================================================
+  git diff (task commits start~1..HEAD) --name-only touches only:
+    docs/ARCHITECTURE.md, qa/*, scores/history.json,
+    tomlette/__init__.py, tomlette/_parser.py
+  -> NO changes to scripts/suite_score.py, tests/toml-test/, tests/error-positions/
+  -> stdlib only (no tomllib/tomli)
+  -> history.json: ['baseline','lexer'] (append-only; lexer upserted)
+=============================================================================
+VERDICT: PASS
+=============================================================================
+The lexer area (43 cases) is correctly implemented and verified by execution:
+  - 43/43 pass for the RIGHT reasons (8 valid -> exact value; 35 invalid -> TDE,
+    0 NIE, 0 silent-parse);
+  - R1 boolean first-char position satisfied on real + 18 synthetic probes;
+  - CRLF-terminated comments now parse; bare-cr reported at line=2 col=1 (the real
+    bare CR); control chars in comments rejected with TDE at offending char (tab
+    allowed);
+  - quoted / dotted keys / table & array-table headers -> NIE (not TDE, not silent);
+  - all unsupported value kinds -> NIE;
+  - strict UTF-8/BOM/UTF-16/surrogate -> TDE with real positions;
+  - gates: suite_score.py, --check lexer, pytest -q all exit 0; no regression;
+    no protected-path edits; no TOML-library imports.

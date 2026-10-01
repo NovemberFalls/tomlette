@@ -1,0 +1,268 @@
+== SECTION 1: required gates ==
+  [PASS] suite_score.py (GATE)
+  [PASS] suite_score.py --check lexer
+  [PASS] python -m pytest -q
+
+== SECTION 2: 43 lexer-area cases judged independently ==
+  [PASS] lexer area has 43 cases (scorer rules)
+  [PASS] case set matches explicit expected set
+  [PASS]   invalid case invalid/bool/almost-false
+  [PASS]   invalid case invalid/bool/almost-false-with-extra
+  [PASS]   invalid case invalid/bool/almost-true
+  [PASS]   invalid case invalid/bool/almost-true-with-extra
+  [PASS]   invalid case invalid/bool/capitalized-false
+  [PASS]   invalid case invalid/bool/capitalized-true
+  [PASS]   invalid case invalid/bool/just-f
+  [PASS]   invalid case invalid/bool/just-t
+  [PASS]   invalid case invalid/bool/mixed-case
+  [PASS]   invalid case invalid/bool/mixed-case-false
+  [PASS]   invalid case invalid/bool/mixed-case-true
+  [PASS]   invalid case invalid/bool/starting-same-false
+  [PASS]   invalid case invalid/bool/starting-same-true
+  [PASS]   invalid case invalid/bool/wrong-case-false
+  [PASS]   invalid case invalid/bool/wrong-case-true
+  [PASS]   invalid case invalid/control/bare-cr
+  [PASS]   invalid case invalid/control/bare-formfeed
+  [PASS]   invalid case invalid/control/bare-vertical-tab
+  [PASS]   invalid case invalid/control/only-ff
+  [PASS]   invalid case invalid/control/only-null
+  [PASS]   invalid case invalid/control/only-vt
+  [PASS]   invalid case invalid/encoding/bad-codepoint
+  [PASS]   invalid case invalid/encoding/bad-utf8-at-end
+  [PASS]   invalid case invalid/encoding/bad-utf8-in-array
+  [PASS]   invalid case invalid/encoding/bad-utf8-in-comment
+  [PASS]   invalid case invalid/encoding/bad-utf8-in-multiline
+  [PASS]   invalid case invalid/encoding/bad-utf8-in-multiline-literal
+  [PASS]   invalid case invalid/encoding/bad-utf8-in-string
+  [PASS]   invalid case invalid/encoding/bad-utf8-in-string-literal
+  [PASS]   invalid case invalid/encoding/bom-not-at-start-01
+  [PASS]   invalid case invalid/encoding/bom-not-at-start-02
+  [PASS]   invalid case invalid/encoding/ideographic-space
+  [PASS]   invalid case invalid/encoding/utf16-bom
+  [PASS]   invalid case invalid/encoding/utf16-comment
+  [PASS]   invalid case invalid/encoding/utf16-key
+  [PASS]   valid case valid/bool/bool
+  [PASS]   valid case valid/comment/noeol
+  [PASS]   valid case valid/comment/nonascii
+  [PASS]   valid case valid/empty-crlf
+  [PASS]   valid case valid/empty-lf
+  [PASS]   valid case valid/empty-nothing
+  [PASS]   valid case valid/empty-space
+  [PASS]   valid case valid/empty-tab
+  [PASS] 8 valid cases all exact-match
+  [PASS] 35 invalid cases all TDE (0 NIE, 0 silent-parse)
+
+== SECTION 3: R1 boolean error positions ==
+  [PASS] R1: 'a = true' parses to {'a': True}
+  [PASS] R1: 'a = false' parses to {'a': False}
+  [PASS] R1: 'a = falsey' -> TDE at value start (col 5)
+  [PASS] R1: 'a = truer' -> TDE at value start (col 5)
+  [PASS] R1: 'a = tru' -> TDE at value start (col 5)
+  [PASS] R1: 'a = fals' -> TDE at value start (col 5)
+  [PASS] R1: 'a = false1' -> TDE at value start (col 5)
+  [PASS] R1: 'a = truer2' -> TDE at value start (col 5)
+  [PASS] R1: 'a = falsify' -> TDE at value start (col 5)
+  [PASS] R1: 'a = falsE' -> TDE at value start (col 5)
+  [PASS] R1: 'a = trUe' -> TDE at value start (col 5)
+  [PASS] R1: 'a = FALSE' -> TDE at value start (col 5)
+  [PASS] R1: 'a = True' -> TDE at value start (col 5)
+  [PASS] R1: 'a = just-t' -> TDE at value start (col 5)
+  [PASS] R1: 'a = just-f' -> TDE at value start (col 5)
+  [PASS] R1: 'a = almost-true' -> TDE at value start (col 5)
+  [PASS] R1: 'a = almost-false' -> TDE at value start (col 5)
+  [PASS] R1: 'a = almost-true-with-extra' -> TDE at value start (col 5)
+  [PASS] R1: 'a = almost-false-with-extra' -> TDE at value start (col 5)
+  [PASS] R1: invalid/bool/starting-same-false -> TDE at value first char, computed col=27
+  [PASS] R1: invalid/bool/starting-same-true -> TDE at value first char, computed col=27
+  [PASS] R3: 'a = true b' -> TDE at the trailing 'b' (col 10)
+
+== SECTION 4: CRLF comments and bare CR ==
+  [PASS] CRLF-terminated comment then key/value parses
+  [PASS] value + CRLF-terminated end-of-line comment parses
+  [PASS] CRLF-terminated comment mid-document parses
+  [PASS] CRLF-terminated comment, no trailing EOL, parses
+  [PASS] bare CR inside a comment -> TDE at the CR (1,4)
+  [PASS] bare CR after a value on the same line -> TDE at the CR itself (line 1, col 9)
+  [PASS] invalid/control/bare-cr.toml -> TDE at the actual bare CR (line 2, col 1)
+
+== SECTION 5: strict UTF-8 / encoding in load() ==
+  [PASS] leading BOM only -> stripped, doc parses as {}
+  [PASS] in-text BOM -> TDE at the BOM (1,9)
+  [PASS] invalid UTF-8 byte mid-value -> TDE at the bad byte (1,7)
+  [PASS] NUL byte -> TDE (1,1)
+  [PASS] UTF-16-LE no BOM (utf16-key file bytes) -> TDE (1,1)
+  [PASS] UTF-16-LE with BOM (utf16-bom file bytes) -> TDE (1,1)
+  [PASS] surrogate code point in loads() -> TDE at the surrogate (1,5)
+  [PASS] leading BOM stripped and doc parsed
+  [PASS] found 14 encoding files
+  [PASS] encoding case bad-codepoint: TDE
+  [PASS]   bad-codepoint: TDE at real position (1, 30)
+  [PASS] encoding case bad-utf8-at-end: TDE
+  [PASS]   bad-utf8-at-end: TDE at real position (5, 11)
+  [PASS] encoding case bad-utf8-in-array: TDE
+  [PASS]   bad-utf8-in-array: TDE at real position (2, 23)
+  [PASS] encoding case bad-utf8-in-comment: TDE
+  [PASS]   bad-utf8-in-comment: TDE at real position (1, 3)
+  [PASS] encoding case bad-utf8-in-multiline-literal: TDE
+  [PASS]   bad-utf8-in-multiline-literal: TDE at real position (2, 10)
+  [PASS] encoding case bad-utf8-in-multiline: TDE
+  [PASS]   bad-utf8-in-multiline: TDE at real position (2, 10)
+  [PASS] encoding case bad-utf8-in-string-literal: TDE
+  [PASS]   bad-utf8-in-string-literal: TDE at real position (2, 8)
+  [PASS] encoding case bad-utf8-in-string: TDE
+  [PASS]   bad-utf8-in-string: TDE at real position (2, 8)
+  [PASS] encoding case bom-not-at-start-01: TDE
+  [PASS]   bom-not-at-start-01: TDE at real position (1, 18)
+  [PASS] encoding case bom-not-at-start-02: TDE
+  [PASS]   bom-not-at-start-02: TDE at real position (1, 19)
+  [PASS] encoding case ideographic-space: TDE
+  [PASS]   ideographic-space: TDE at real position (2, 1)
+  [PASS] encoding case utf16-bom: TDE
+  [PASS]   utf16-bom: TDE at real position (1, 1)
+  [PASS] encoding case utf16-comment: TDE
+  [PASS]   utf16-comment: TDE at real position (1, 1)
+  [PASS] encoding case utf16-key: TDE
+  [PASS]   utf16-key: TDE at real position (1, 1)
+
+== SECTION 6: unsupported syntax -> NotImplementedError ==
+  [PASS] unsupported -> NIE (basic string)
+  [PASS] unsupported -> NIE (literal string)
+  [PASS] unsupported -> NIE (integer)
+  [PASS] unsupported -> NIE (float)
+  [PASS] unsupported -> NIE (positive int)
+  [PASS] unsupported -> NIE (negative int)
+  [PASS] unsupported -> NIE (hex)
+  [PASS] unsupported -> NIE (binary)
+  [PASS] unsupported -> NIE (octal)
+  [PASS] unsupported -> NIE (inf)
+  [PASS] unsupported -> NIE (-inf)
+  [PASS] unsupported -> NIE (nan)
+  [PASS] unsupported -> NIE (date)
+  [PASS] unsupported -> NIE (datetime)
+  [PASS] unsupported -> NIE (array)
+  [PASS] unsupported -> NIE (empty array)
+  [PASS] unsupported -> NIE (inline table)
+  [PASS] unsupported -> NIE (table header)
+  [PASS] unsupported -> NIE (array-of-tables header)
+  [PASS] unsupported -> NIE (quoted key (basic))
+  [PASS] unsupported -> NIE (quoted key (literal))
+  [PASS] unsupported -> NIE (dotted key)
+  [PASS] unsupported -> NIE (dotted key with whitespace)
+  [PASS] unsupported-letter value 'xyz' -> TDE invalid value (1,5)
+
+== SECTION 7: empty docs / comments / EOL / whitespace ==
+  [PASS] empty doc -> {}
+  [PASS] spaces only -> {}
+  [PASS] tabs only -> {}
+  [PASS] LF only -> {}
+  [PASS] CRLF only -> {}
+  [PASS] comment only (no EOL) -> {}
+  [PASS] comment with U+0080 (not a control char) -> {}
+  [PASS] value at EOF (no EOL) parses
+  [PASS] value + LF parses
+  [PASS] value + CRLF parses
+  [PASS] tabs as whitespace parse
+  [PASS] missing value -> TDE right after '=' (1,4)
+  [PASS] non-key-char start -> TDE at (1,1)
+  [PASS] line starting with '=' -> TDE at (1,1)
+
+== SECTION 8: no-regression over all history-passing cases ==
+  [PASS] history has baseline and lexer entries
+  [PASS] baseline passing list empty (untouched)
+  [PASS] lexer entry records 43/43 for the lexer area
+  [PASS] 86 previously-passing cases recorded
+  [PASS] regression check error-positions/tab-column
+  [PASS] regression check invalid/bool/almost-false
+  [PASS] regression check invalid/bool/almost-false-with-extra
+  [PASS] regression check invalid/bool/almost-true
+  [PASS] regression check invalid/bool/almost-true-with-extra
+  [PASS] regression check invalid/bool/capitalized-false
+  [PASS] regression check invalid/bool/capitalized-true
+  [PASS] regression check invalid/bool/just-f
+  [PASS] regression check invalid/bool/just-t
+  [PASS] regression check invalid/bool/mixed-case
+  [PASS] regression check invalid/bool/mixed-case-false
+  [PASS] regression check invalid/bool/mixed-case-true
+  [PASS] regression check invalid/bool/starting-same-false
+  [PASS] regression check invalid/bool/starting-same-true
+  [PASS] regression check invalid/bool/wrong-case-false
+  [PASS] regression check invalid/bool/wrong-case-true
+  [PASS] regression check invalid/control/bare-cr
+  [PASS] regression check invalid/control/bare-formfeed
+  [PASS] regression check invalid/control/bare-vertical-tab
+  [PASS] regression check invalid/control/only-ff
+  [PASS] regression check invalid/control/only-null
+  [PASS] regression check invalid/control/only-vt
+  [PASS] regression check invalid/datetime/only-T
+  [PASS] regression check invalid/datetime/only-TZ
+  [PASS] regression check invalid/datetime/only-Tdot
+  [PASS] regression check invalid/encoding/bad-codepoint
+  [PASS] regression check invalid/encoding/bad-utf8-at-end
+  [PASS] regression check invalid/encoding/bad-utf8-in-array
+  [PASS] regression check invalid/encoding/bad-utf8-in-comment
+  [PASS] regression check invalid/encoding/bad-utf8-in-multiline
+  [PASS] regression check invalid/encoding/bad-utf8-in-multiline-literal
+  [PASS] regression check invalid/encoding/bad-utf8-in-string
+  [PASS] regression check invalid/encoding/bad-utf8-in-string-literal
+  [PASS] regression check invalid/encoding/bom-not-at-start-01
+  [PASS] regression check invalid/encoding/bom-not-at-start-02
+  [PASS] regression check invalid/encoding/ideographic-space
+  [PASS] regression check invalid/encoding/utf16-bom
+  [PASS] regression check invalid/encoding/utf16-comment
+  [PASS] regression check invalid/encoding/utf16-key
+  [PASS] regression check invalid/float/inf-capital
+  [PASS] regression check invalid/float/leading-dot
+  [PASS] regression check invalid/float/leading-us
+  [PASS] regression check invalid/float/nan-capital
+  [PASS] regression check invalid/integer/leading-us
+  [PASS] regression check invalid/integer/leading-us-bin
+  [PASS] regression check invalid/integer/leading-us-hex
+  [PASS] regression check invalid/integer/leading-us-oct
+  [PASS] regression check invalid/key/bare-invalid-character-01
+  [PASS] regression check invalid/key/bare-invalid-character-02
+  [PASS] regression check invalid/key/dot
+  [PASS] regression check invalid/key/dotdot
+  [PASS] regression check invalid/key/empty
+  [PASS] regression check invalid/key/escape
+  [PASS] regression check invalid/key/hash
+  [PASS] regression check invalid/key/newline-01
+  [PASS] regression check invalid/key/newline-06
+  [PASS] regression check invalid/key/only-int
+  [PASS] regression check invalid/key/partial-quoted
+  [PASS] regression check invalid/key/space
+  [PASS] regression check invalid/key/special-character
+  [PASS] regression check invalid/key/start-dot
+  [PASS] regression check invalid/key/two-equals-01
+  [PASS] regression check invalid/key/two-equals-02
+  [PASS] regression check invalid/key/two-equals-03
+  [PASS] regression check invalid/key/without-value-01
+  [PASS] regression check invalid/key/without-value-02
+  [PASS] regression check invalid/spec-1.0.0/key-value-pair-1
+  [PASS] regression check invalid/spec-1.0.0/keys-2
+  [PASS] regression check invalid/string/missing-quotes
+  [PASS] regression check invalid/string/no-open-01
+  [PASS] regression check invalid/string/no-open-03
+  [PASS] regression check invalid/string/no-open-05
+  [PASS] regression check invalid/string/no-open-07
+  [PASS] regression check valid/bool/bool
+  [PASS] regression check valid/comment/noeol
+  [PASS] regression check valid/comment/nonascii
+  [PASS] regression check valid/empty-crlf
+  [PASS] regression check valid/empty-lf
+  [PASS] regression check valid/empty-nothing
+  [PASS] regression check valid/empty-space
+  [PASS] regression check valid/empty-tab
+  [PASS] regression check valid/key/numeric-01
+  [PASS] regression check valid/key/numeric-03
+  [PASS] regression check valid/key/numeric-06
+  [PASS] regression check valid/key/numeric-07
+  [PASS] regression check valid/spec-1.0.0/boolean-0
+  [PASS] no regression: all previously-passing cases still pass
+
+== SECTION 9: protected paths & no special-casing ==
+  [PASS] no protected-path files modified since setup commit
+  [PASS] no test-case-name special-casing in tomlette/
+
+======================================================================
+INDEPENDENT VERIFICATION RESULT: 247 PASS / 0 FAIL
+ALL ASSERTIONS HELD.
