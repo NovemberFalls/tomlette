@@ -1,5 +1,33 @@
 # tomlette
 
-A TOML 1.0.0 parser in pure Python, checked against the official toml-test suite.
+A TOML 1.0.0 parser in pure Python (standard library only, no external
+dependencies), checked against the official [toml-test](https://github.com/toml-lang/toml-test)
+suite.
 
-Built end to end by [Plexar Framework](https://github.com/NovemberFalls/plexar-framework). The full record (goal, every task's check, reviewer verdicts, screenshots) lands in `showcase/` as the build runs.
+## Development
+
+Run the full suite and score:
+
+```bash
+python scripts/suite_score.py
+```
+
+Record a checkpoint:
+
+```bash
+python scripts/suite_score.py --record <label>
+```
+
+Check a checkpoint against history:
+
+```bash
+python scripts/suite_score.py --check <label>
+```
+
+Run tests:
+
+```bash
+python -m pytest -q
+```
+
+See `docs/CONTRACT.md` for the full development contract.

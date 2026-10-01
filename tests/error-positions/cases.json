@@ -1,0 +1,86 @@
+[
+  {
+    "name": "missing-value",
+    "toml": "a = 1\nb = \n",
+    "line": 2,
+    "col": 5
+  },
+  {
+    "name": "duplicate-key",
+    "toml": "a = 1\na = 2\n",
+    "line": 2,
+    "col": 1
+  },
+  {
+    "name": "unterminated-string",
+    "toml": "x = \"abc\n",
+    "line": 1,
+    "col": 9
+  },
+  {
+    "name": "bad-escape",
+    "toml": "x = \"a\\qb\"\n",
+    "line": 1,
+    "col": 7
+  },
+  {
+    "name": "duplicate-table",
+    "toml": "[a]\nb = 1\n\n[a]\n",
+    "line": 4,
+    "col": 2
+  },
+  {
+    "name": "leading-zero",
+    "toml": "a = 01\n",
+    "line": 1,
+    "col": 5
+  },
+  {
+    "name": "junk-after-value",
+    "toml": "a = 1 b = 2\n",
+    "line": 1,
+    "col": 7
+  },
+  {
+    "name": "unterminated-array-eof",
+    "toml": "a = [1, 2\n",
+    "line": 2,
+    "col": 1
+  },
+  {
+    "name": "bad-month",
+    "toml": "# c\n\nd = 1979-13-01\n",
+    "line": 3,
+    "col": 5
+  },
+  {
+    "name": "crlf-lines",
+    "toml": "a = 1\r\nb = 2\r\nc = $\r\n",
+    "line": 3,
+    "col": 5
+  },
+  {
+    "name": "non-ascii-columns",
+    "toml": "a = \"h\u00e9\u00e9\" x\n",
+    "line": 1,
+    "col": 11
+  },
+  {
+    "name": "unterminated-header",
+    "toml": "[a\n",
+    "line": 1,
+    "col": 3
+  },
+  {
+    "name": "tab-column",
+    "toml": "\tx = ?\n",
+    "line": 1,
+    "col": 6
+  },
+  {
+    "name": "dotted-redefinition",
+    "toml": "a.b = 1\na.b.c = 2\n",
+    "line": 2,
+    "col": 1
+  }
+]
