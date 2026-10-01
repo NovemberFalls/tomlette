@@ -128,8 +128,10 @@ class _Parser:
     def _skip_comment(self) -> None:
         """Skip from '#' to end of line (does NOT consume the line-ending).
 
-        Raises TOMLDecodeError for any control character other than tab
-        (U+0009) inside the comment, including a bare CR (U+000D).
+        Stops at LF, or at CR when followed by LF (CRLF).
+        A bare CR (CR not followed by LF) inside comment content raises
+        TOMLDecodeError.  Any other control character (except tab U+0009)
+        also raises.
         """
         assert self._peek() == "#"
         self._advance()  # consume '#'
@@ -138,6 +140,9 @@ class _Parser:
             if ch == "\n":
                 break
             elif ch == "\r":
+                # CRLF: stop at the CR (the line ending; caller consumes it)
+                if self._peek(1) == "\n":
+                    break
                 # Bare CR inside comment content is an error
                 raise TOMLDecodeError(
                     "control character not allowed in comment", self._line, self._col
