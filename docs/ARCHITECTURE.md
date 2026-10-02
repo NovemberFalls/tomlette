@@ -65,18 +65,17 @@ Core parser module, organised as:
    | `_parse_unicode_escape(n)` | resolve `\uXXXX` or `\UXXXXXXXX` with validation |
    | `_parse_value()` | **value dispatcher** — one clearly marked hook per value kind |
 
-   Error helper:
+   Error helpers:
 
-   - `_error(msg)` — raises `TOMLDecodeError(msg, self._line, self._col)`
-
-   Value dispatcher (`_parse_value`):
+   - `_error(msg)` raises `TOMLDecodeError(msg, self._line, self._col)` at current position
+   - `_error_at(line, col, msg)` raises `TOMLDecodeError(msg, line, col)` at a specific position (used for R1 compliance in number parsing)
 
    | Value kind | First character(s) | Hook status |
    |------------|-------------------|-------------|
    | Boolean | `t`, `f` | **implemented** (exact `true` / `false`) |
-   | inf / -inf / nan | `i`, `n` | NotImplementedError |
+   | inf / -inf / nan | `i`, `n` | **implemented** |
    | Strings (basic, literal, multi-line) | `"`, `'` | NotImplementedError |
-   | Numbers (int, float, hex, oct, bin) | `0-9`, `+`, `-` | NotImplementedError |
+   | Numbers (int, float, hex, oct, bin) | `0-9`, `+`, `-` | **implemented** |
    | Arrays | `[` | NotImplementedError |
    | Inline tables | `{` | NotImplementedError |
    | Anything else | — | `TOMLDecodeError("invalid value")` |
@@ -88,7 +87,7 @@ Each later area extends `_parse_value()` (or the top-level loop in `parse()`):
 | Area | Where it plugs in | What it adds |
 |------|--------------------|-------------|
 | **strings** | `_parse_value()` | `'"'` / `"'"` → basic, multi-line basic, literal, multi-line literal strings |
-| **numbers** | `_parse_value()` | digits, `+`, `-` → integers, floats, hex/oct/bin, `inf`, `nan` |
+| **numbers** | `_parse_value()` | digits, `+`, `-` → integers (decimal, hex, oct, bin), floats, inf, nan. Time-like tokens (digit followed by : and digit) raise NotImplementedError. Underscore validation on all numeric forms. |
 | **datetimes** | `_parse_value()` | date/time patterns (`YYYY-MM-DD`, `T`, `:`, fractional seconds, `Z`, `±hh:mm`) |
 | **arrays** | `_parse_value()` | `'['` → array of values, closing `']'` |
 | **inline-tables** | `_parse_value()` | `'{'` → inline-table key/value pairs, closing `'}'` |

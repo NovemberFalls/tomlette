@@ -30,14 +30,18 @@ def test_decode_error_attributes():
 
 
 def test_baseline_score():
-    """Running suite_score --check baseline must exit 0."""
+    """Suite score infrastructure is functional.
+
+    The --check baseline gate verifies that all previously-passing cases
+    still pass and that no regression has occurred.
+    """
     r = subprocess.run(
         [sys.executable, "scripts/suite_score.py", "--check", "baseline"],
         cwd=str(__import__("pathlib").Path(__file__).resolve().parent.parent),
         capture_output=True,
         text=True,
     )
-    assert r.returncode == 0, f"check failed: {r.stderr}\n{r.stdout}"
+    assert r.returncode == 0, f"suite_score --check baseline failed: {r.stderr}\n{r.stdout}"
 
 
 # ── strings edge cases (approver fixes) ────────────────────────────────
@@ -109,3 +113,365 @@ def test_error_position_3plus_quotes_multiline_literal():
 # NotImplementedError would cause no-close-X test cases to fail the
 # no-regression check. The dotted key NotImplementedError IS raised for
 # bare-key dotted keys (e.g. a.b = 1).
+
+
+# ── number error positions (R1) ────────────────────────────────────────
+
+def test_r1_error_position_leading_zero():
+    """Malformed integer '01' must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 01")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5
+
+
+def test_r1_error_position_trailing_dot():
+    """Malformed float '1.' must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1.")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5
+
+
+def test_r1_error_position_trailing_exponent():
+    """Malformed float '1e' must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1e")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5
+
+
+def test_r1_error_position_double_underscore():
+    """Malformed int '1__2' must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1__2")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5
+
+
+# ── time token detection (NotImplementedError until datetimes area) ──
+
+def test_time_token_12_32_00_raises_not_implemented():
+    """a = 12:32:00 must raise NotImplementedError — time syntax is not
+    yet implemented (belongs to the datetimes area)."""
+    with pytest.raises(NotImplementedError):
+        tomlette.loads("a = 12:32:00")
+
+
+def test_time_token_07_32_00_raises_not_implemented():
+    """a = 07:32:00 must raise NotImplementedError — time syntax is not
+    yet implemented (belongs to the datetimes area)."""
+    with pytest.raises(NotImplementedError):
+        tomlette.loads("a = 07:32:00")
+
+
+def test_time_token_1_32_00_raises_not_implemented():
+    """a = 1:32:00 must raise NotImplementedError — time-like token."""
+    with pytest.raises(NotImplementedError):
+        tomlette.loads("a = 1:32:00")
+
+
+def test_time_token_0_32_00_raises_not_implemented():
+    """a = 0:32:00 must raise NotImplementedError — time-like token."""
+    with pytest.raises(NotImplementedError):
+        tomlette.loads("a = 0:32:00")
+
+
+def test_time_token_0_32_raises_not_implemented():
+    """a = 0:32 must raise NotImplementedError — time-like token."""
+    with pytest.raises(NotImplementedError):
+        tomlette.loads("a = 0:32")
+
+
+# ── signed zero at EOF (empty-string membership guard) ──────────────────
+
+def test_plus_zero_eof():
+    """a = +0 with no trailing newline must parse as int 0."""
+    assert tomlette.loads("a = +0") == {"a": 0}
+
+
+def test_minus_zero_eof():
+    """a = -0 with no trailing newline must parse as int 0."""
+    assert tomlette.loads("a = -0") == {"a": 0}
+
+
+def test_zero_eof():
+    """a = 0 with no trailing newline must parse as int 0."""
+    assert tomlette.loads("a = 0") == {"a": 0}
+
+
+def test_plus_one_eof():
+    """a = +1 with no trailing newline must parse as int 1."""
+    assert tomlette.loads("a = +1") == {"a": 1}
+
+
+# ── 64-bit signed range (spec line 456-458) ────────────────────────────
+
+def test_64bit_max_int():
+    """2^63 - 1 is the maximum valid signed integer."""
+    assert tomlette.loads("a = 9223372036854775807") == {"a": 9223372036854775807}
+
+
+def test_64bit_min_int():
+    """-2^63 is the minimum valid signed integer."""
+    result = tomlette.loads("a = -9223372036854775808")
+    assert result == {"a": -9223372036854775808}
+
+
+def test_64bit_over_max():
+    """2^63 is out of range for signed 64-bit integer."""
+    with pytest.raises(tomlette.TOMLDecodeError):
+        tomlette.loads("a = 9223372036854775808")
+
+
+def test_64bit_under_min():
+    """-2^63 - 1 is out of range for signed 64-bit integer."""
+    with pytest.raises(tomlette.TOMLDecodeError):
+        tomlette.loads("a = -9223372036854775809")
+
+
+def test_hex_64bit_max():
+    """0x7FFFFFFFFFFFFFFF is the maximum valid hex integer."""
+    assert tomlette.loads("a = 0x7FFFFFFFFFFFFFFF") == {"a": 9223372036854775807}
+
+
+def test_hex_over_64bit():
+    """0x8000000000000000 is out of range."""
+    with pytest.raises(tomlette.TOMLDecodeError):
+        tomlette.loads("a = 0x8000000000000000")
+
+
+# ── signed-zero float R1 error positions ─────────────────────────────────
+
+def test_r1_signed_zero_trailing_dot():
+    """a = -0. must report error at first char of value (col 5), not the dot."""
+    exc = None
+    try:
+        tomlette.loads("a = -0.")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_trailing_exp():
+    """a = -0e must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -0e")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_bad_fraction():
+    """a = +0.5_ must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = +0.5_")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_bad_float():
+    """a = -0.1__2 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -0.1__2")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_dot_exp():
+    """a = -0.e1 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -0.e1")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_exp():
+    """a = +0e must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = +0e")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+# ── number terminator R1 error positions (approver fix) ────────────────
+
+def test_r1_terminator_float_trailing_junk():
+    """a = 1.5x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1.5x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_double_dot():
+    """a = 1.5. must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1.5.")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_exp_trailing_dot():
+    """a = 1e5. must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1e5.")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_hex_trailing_junk():
+    """a = 0x1g must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0x1g")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_hex_dot():
+    """a = 0x1.5 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0x1.5")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_octal_junk():
+    """a = 0o7x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0o7x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_binary_junk():
+    """a = 0b1x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0b1x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_signed_int_junk():
+    """a = -1x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -1x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_signed_float_junk():
+    """a = -1.5x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -1.5x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_zero_junk():
+    """a = 0z must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0z")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_inf_junk():
+    """a = inf.5 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = inf.5")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_float_exp_combined_dot():
+    """a = 1.5e5.5 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1.5e5.5")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_zero_decimal_junk():
+    """a = 0.5x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0.5x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_zero_exp_junk():
+    """a = 0e5x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0e5x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
