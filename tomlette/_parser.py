@@ -842,7 +842,7 @@ class _Parser:
             if peek1 and peek1 in "bB":
                 self._error_at(err_line, err_col, "signed binary not allowed")
             # Signed float: 0.3, 0e3, +0.0, -0e0
-            if peek1 == "." or peek1 in "eE":
+            if peek1 and (peek1 == "." or peek1 in "eE"):
                 # Consume 0, then parse as unsigned zero (which handles . and e)
                 self._advance()  # consume '0'
                 return self._parse_signed_zero_float(sign, start_pos, err_line, err_col)
@@ -881,8 +881,9 @@ class _Parser:
                 return result
 
         val_int = int(cleaned)
-        # 64-bit unsigned range check (positive max for signed ints)
-        if val_int > 0x7FFFFFFFFFFFFFFF and sign != "-":
+        # 64-bit signed range check: [-2^63, 2^63-1]
+        if val_int > 0x8000000000000000 or (
+                val_int == 0x8000000000000000 and sign != "-"):
             self._error_at(err_line, err_col, "integer out of 64-bit signed range")
         return val_int
 
@@ -923,7 +924,7 @@ class _Parser:
         if peek1 == ".":
             return self._parse_float_after_zero(start_pos, err_line, err_col)
 
-        if peek1 in "eE":
+        if peek1 and peek1 in "eE":
             return self._parse_float_zero_exp(start_pos, err_line, err_col)
 
         # Potential decimal int: could be 01 (leading zero), 0-05-27 (date),
@@ -958,7 +959,11 @@ class _Parser:
             # Time pattern: 12:32:00 (digits followed by : and digit)
             if self._looks_like_time(self.pos):
                 raise NotImplementedError("date-time not yet implemented")
-            return int(int_part)
+            val = int(int_part)
+            # 64-bit signed range check (unsigned → max is 2^63 - 1)
+            if val > 0x7FFFFFFFFFFFFFFF:
+                self._error_at(err_line, err_col, "integer out of 64-bit signed range")
+            return val
 
         # Check for time pattern (colon after digits) — before date check
         if self._looks_like_time(self.pos):
@@ -1187,9 +1192,13 @@ class _Parser:
 
         base_map = {"hex": 16, "octal": 8, "binary": 2}
         try:
-            return int(digits.replace("_", ""), base_map[kind])
+            val = int(digits.replace("_", ""), base_map[kind])
         except ValueError:
             self._error(f"invalid {kind} integer")
+        # 64-bit signed range check (no sign prefix allowed for these)
+        if val > 0x7FFFFFFFFFFFFFFF:
+            self._error_at(err_line, err_col, "integer out of 64-bit signed range")
+        return val
 
     # ── decimal digit validation ─────────────────────────────────────
 

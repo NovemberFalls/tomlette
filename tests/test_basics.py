@@ -193,3 +193,61 @@ def test_time_token_0_32_raises_not_implemented():
     """a = 0:32 must raise NotImplementedError — time-like token."""
     with pytest.raises(NotImplementedError):
         tomlette.loads("a = 0:32")
+
+
+# ── signed zero at EOF (empty-string membership guard) ──────────────────
+
+def test_plus_zero_eof():
+    """a = +0 with no trailing newline must parse as int 0."""
+    assert tomlette.loads("a = +0") == {"a": 0}
+
+
+def test_minus_zero_eof():
+    """a = -0 with no trailing newline must parse as int 0."""
+    assert tomlette.loads("a = -0") == {"a": 0}
+
+
+def test_zero_eof():
+    """a = 0 with no trailing newline must parse as int 0."""
+    assert tomlette.loads("a = 0") == {"a": 0}
+
+
+def test_plus_one_eof():
+    """a = +1 with no trailing newline must parse as int 1."""
+    assert tomlette.loads("a = +1") == {"a": 1}
+
+
+# ── 64-bit signed range (spec line 456-458) ────────────────────────────
+
+def test_64bit_max_int():
+    """2^63 - 1 is the maximum valid signed integer."""
+    assert tomlette.loads("a = 9223372036854775807") == {"a": 9223372036854775807}
+
+
+def test_64bit_min_int():
+    """-2^63 is the minimum valid signed integer."""
+    result = tomlette.loads("a = -9223372036854775808")
+    assert result == {"a": -9223372036854775808}
+
+
+def test_64bit_over_max():
+    """2^63 is out of range for signed 64-bit integer."""
+    with pytest.raises(tomlette.TOMLDecodeError):
+        tomlette.loads("a = 9223372036854775808")
+
+
+def test_64bit_under_min():
+    """-2^63 - 1 is out of range for signed 64-bit integer."""
+    with pytest.raises(tomlette.TOMLDecodeError):
+        tomlette.loads("a = -9223372036854775809")
+
+
+def test_hex_64bit_max():
+    """0x7FFFFFFFFFFFFFFF is the maximum valid hex integer."""
+    assert tomlette.loads("a = 0x7FFFFFFFFFFFFFFF") == {"a": 9223372036854775807}
+
+
+def test_hex_over_64bit():
+    """0x8000000000000000 is out of range."""
+    with pytest.raises(tomlette.TOMLDecodeError):
+        tomlette.loads("a = 0x8000000000000000")
