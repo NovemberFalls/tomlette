@@ -953,15 +953,25 @@ class _Parser:
             # Could be a valid int or date-like (e.g. 1979-05-27)
             if self._looks_like_date(self.pos):
                 raise NotImplementedError("date-time not yet implemented")
+            # Time pattern: 12:32:00 (digits followed by : and digit)
+            if self._looks_like_time(self.pos):
+                raise NotImplementedError("date-time not yet implemented")
             return int(int_part)
 
         if self._peek() == "\n":
             if self._looks_like_date(self.pos):
                 raise NotImplementedError("date-time not yet implemented")
+            # Time pattern
+            if self._looks_like_time(self.pos):
+                raise NotImplementedError("date-time not yet implemented")
             return int(int_part)
 
+        # Check for time pattern (colon after digits) — before date check
+        if self._looks_like_time(self.pos):
+            raise NotImplementedError("date-time not yet implemented")
+
         # Check for date pattern (hyphen after digits)
-        if self._peek() == "-" and self._pos_is_digit(self.pos + 1):
+        if self._looks_like_date(self.pos):
             raise NotImplementedError("date-time not yet implemented")
 
         # Float: fractional and/or exponent part
@@ -991,6 +1001,10 @@ class _Parser:
         # Capital prefixes are invalid (0X, 0O, 0B)
         if peek1 in "XO":
             self._error_at(err_line, err_col, "uppercase hex/oct prefix not allowed")
+
+        # Could be a time: 07:32:00 (digit immediately after 0, then ':' + digit)
+        if peek1.isdigit() and self._looks_like_time(self.pos + 1):
+            raise NotImplementedError("date-time not yet implemented")
 
         # Could be a date: 05-27
         if peek1 == "-" and self._pos_is_digit(self.pos + 1):
@@ -1244,8 +1258,16 @@ class _Parser:
     def _looks_like_date(self, pos: int) -> bool:
         """Check if position points to '-' followed by digits (date pattern)."""
         # e.g. 1979-05-27
-        if self.pos + 1 < self._len and self.text[self.pos] == '-' \
-                and self.pos + 2 < self._len and self.text[self.pos + 2].isdigit():
+        if pos + 1 < self._len and self.text[pos] == '-' \
+                and pos + 2 < self._len and self.text[pos + 2].isdigit():
+            return True
+        return False
+
+    def _looks_like_time(self, pos: int) -> bool:
+        """Check if position points to ':' followed by a digit (time pattern)."""
+        # e.g. 12:32:00
+        if pos < self._len and self.text[pos] == ':' \
+                and pos + 1 < self._len and self.text[pos + 1].isdigit():
             return True
         return False
 

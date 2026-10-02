@@ -495,8 +495,8 @@
   },
   {
     "label": "numbers",
-    "timestamp": "2026-10-02T14:07:27.261895+00:00",
-    "passed": 363,
+    "timestamp": "2026-10-02T14:37:33.195212+00:00",
+    "passed": 359,
     "total": 693,
     "areas": {
       "lexer": {
@@ -512,7 +512,7 @@
         "total": 95
       },
       "datetimes": {
-        "passed": 12,
+        "passed": 8,
         "total": 79
       },
       "arrays": {
@@ -599,6 +599,8 @@
       "invalid/control/string-lf",
       "invalid/control/string-null",
       "invalid/control/string-us",
+      "invalid/datetime/no-leads",
+      "invalid/datetime/no-leads-month",
       "invalid/datetime/only-T",
       "invalid/datetime/only-TZ",
       "invalid/datetime/only-Tdot",
@@ -743,14 +745,8 @@
       "invalid/key/without-value-02",
       "invalid/key/without-value-03",
       "invalid/key/without-value-04",
-      "invalid/local-time/hour-over",
-      "invalid/local-time/minute-over",
-      "invalid/local-time/no-secs",
-      "invalid/local-time/second-over",
-      "invalid/local-time/time-no-leads-01",
-      "invalid/local-time/time-no-leads-02",
-      "invalid/local-time/trailing-dot",
-      "invalid/local-time/trailing-dotdot",
+      "invalid/local-date/no-leads",
+      "invalid/local-datetime/no-leads",
       "invalid/spec-1.0.0/key-value-pair-1",
       "invalid/spec-1.0.0/keys-2",
       "invalid/spec-1.0.0/string-4-0",
