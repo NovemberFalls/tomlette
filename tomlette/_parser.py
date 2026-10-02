@@ -1356,9 +1356,12 @@ class _Parser:
                     self._error_at(err_line, err_col, f"invalid value: {exc}")
 
         elif ch == ' ':
-            self._advance()
-            # Space could separate date from time, or just be a terminator
-            if self._pos_is_digit(self.pos):
+            # Don't consume the space unless a time actually follows.
+            # Look ahead: only advance if the char after the space is a digit.
+            # This ensures 'a = 1979-05-27 x' errors at the 'x' (col 16),
+            # not at the start of the date (col 5).
+            if self._pos_is_digit(self.pos + 1):
+                self._advance()  # consume the space
                 time_val = self._parse_time_value(err_line, err_col, require_seconds=True)
                 # Check for offset
                 if not self._at_end() and self._peek() in 'Zz':

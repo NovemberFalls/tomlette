@@ -507,3 +507,32 @@ def test_offset_hour_25_rejected():
         exc = e
     assert exc is not None
     assert exc.col == 5, f"expected col 5 (R1), got col {exc.col}"
+
+
+# ── date trailing junk error positions (approver fix for space branch) ──
+
+def test_date_trailing_junk_single_space():
+    """a = 1979-05-27 x must raise TOMLDecodeError at col 16 (the 'x'),
+    not at col 5 (the date start).  The space is only consumed if a time
+    follows; otherwise the date is returned as-is and the caller sees the
+    trailing junk."""
+    exc = None
+    try:
+        tomlette.loads("a = 1979-05-27 x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 16, f"expected col 16, got col {exc.col}"
+
+
+def test_date_trailing_junk_double_space():
+    """a = 1979-05-27  x must also error at the 'x' (col 17), same
+    principle — the space branch doesn't consume the space when no time
+    follows."""
+    exc = None
+    try:
+        tomlette.loads("a = 1979-05-27  x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 17, f"expected col 17, got col {exc.col}"
