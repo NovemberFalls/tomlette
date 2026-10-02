@@ -109,3 +109,76 @@ def test_error_position_3plus_quotes_multiline_literal():
 # NotImplementedError would cause no-close-X test cases to fail the
 # no-regression check. The dotted key NotImplementedError IS raised for
 # bare-key dotted keys (e.g. a.b = 1).
+
+
+# ── number error positions (R1) ────────────────────────────────────────
+
+def test_r1_error_position_leading_zero():
+    """Malformed integer '01' must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 01")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5
+
+
+def test_r1_error_position_trailing_dot():
+    """Malformed float '1.' must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1.")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5
+
+
+def test_r1_error_position_trailing_exponent():
+    """Malformed float '1e' must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1e")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5
+
+
+def test_r1_error_position_double_underscore():
+    """Malformed int '1__2' must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1__2")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5
+
+
+# ── time token detection (R1: error at value start) ───────────────────
+
+def test_time_token_12_32_00_error_at_value_start():
+    """a = 12:32:00 must report error at first char of value (col 5),
+    not at the colon. This is R1 compliance — the time syntax is not
+    yet implemented so the number parser rejects it."""
+    exc = None
+    try:
+        tomlette.loads("a = 12:32:00")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5  # R1: first char of value
+
+
+def test_time_token_07_32_00_error_at_value_start():
+    """a = 07:32:00 must report error at first char of value (col 5),
+    not at the second digit. Leading-zero check runs at value start."""
+    exc = None
+    try:
+        tomlette.loads("a = 07:32:00")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5  # R1: first char of value

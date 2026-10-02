@@ -66,10 +66,10 @@ Core parser module, organised as:
    | `_parse_value()` | **value dispatcher** â€” one clearly marked hook per value kind |
 
    Error helper:
+   Error helpers:
 
-   - `_error(msg)` â€” raises `TOMLDecodeError(msg, self._line, self._col)`
-
-   Value dispatcher (`_parse_value`):
+   - `_error(msg)` — raises `TOMLDecodeError(msg, self._line, self._col)` at current position
+   - `_error_at(line, col, msg)` — raises `TOMLDecodeError(msg, line, col)` at a specific position (used for R1 compliance in number parsing)
 
    | Value kind | First character(s) | Hook status |
    |------------|-------------------|-------------|
