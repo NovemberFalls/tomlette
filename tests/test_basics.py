@@ -536,3 +536,51 @@ def test_date_trailing_junk_double_space():
         exc = e
     assert exc is not None
     assert exc.col == 17, f"expected col 17, got col {exc.col}"
+
+
+# ── tables-area regression tests (approver fix, attempt 2) ───────────
+
+def test_table_owners_full_path():
+    """`[x]` then `b.c = 1` then `[b.c]` then `[b]` must parse correctly.
+
+    Because `_table_owners` is keyed by FULL path from root, `b.c = 1`
+    under ``[x]`` records ``"x.b"`` (not ``"b"``), so ``[b.c]`` and
+    ``[b]`` at root level do not trigger false duplicate errors.
+    """
+    result = tomlette.loads("[x]\nb.c = 1\n[b.c]\n[b]")
+    assert result == {"x": {"b": {"c": 1}}, "b": {"c": {}}}
+
+
+def test_table_header_duplicate_r4_position():
+    """`[a]\n[a]` must raise TOMLDecodeError at line 2, column 2
+    (the first character of the key inside brackets, R4)."""
+    exc = None
+    try:
+        tomlette.loads("[a]\n[a]")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.line == 2
+    assert exc.col == 2
+
+
+def test_dotted_key_duplicate():
+    """`a.b = 1\na.b = 2` must raise TOMLDecodeError; never silently
+    overwrite (returns ``{'a': {'b': 2}}``)."""
+    exc = None
+    try:
+        tomlette.loads("a.b = 1\na.b = 2")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    # Error at the duplicate key position (line 2, col 1)
+    assert exc.line == 2
+    assert exc.col == 1
+
+
+def test_quoted_key_crlf_after_value():
+    """"a" = 1\r\nb = 2` must parse correctly.  The second `_advance()`
+    after CRLF in `_parse_quoted_key_value` was swallowing the next
+    character and causing `b = 2` to fail."""
+    result = tomlette.loads('"a" = 1\r\nb = 2')
+    assert result == {"a": 1, "b": 2}
