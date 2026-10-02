@@ -41,10 +41,23 @@ Core parser module, organised as:
    State: `text` (the decoded str), `pos` (integer cursor into `text`),
    `_line` / `_col` (1-based, incrementally updated on every `_advance()`).
 
+   **Table data model** — for redefinition tracking:
+
+   * `_current_target` — reference to the dict where the current key-value
+     pair will be stored.  Initially the root result dict; updated by table
+     headers so that keys after `[a.b]` go into `result["a"]["b"]`.
+   * `_table_owners` — maps dotted-path strings (e.g. `"a.b.c"`) to their
+     creation kind: `"header"` (created by a table header),
+     `"dotted"` (created by a dotted key `a.b.c = 1`), or
+     `"implicit"` (intermediate table auto-created by a dotted key or
+     sub-table header).  The redefinition area uses this map to detect
+     illegal table re-openings.
+
    Public entry point:
 
-   - `parse() -> dict` — iterates over blank lines, comments, and
-     `key = value` pairs; returns a flat `dict`.
+   - `parse() -> dict` — iterates over blank lines, comments, table
+     headers (`[name]`), and `key = value` pairs; returns a nested
+     `dict`.
 
    Private helpers (all advance the cursor):
 
@@ -54,9 +67,12 @@ Core parser module, organised as:
    | `_skip_ws_and_newlines()` | skip space, tab, LF, CRLF; stop on bare CR |
    | `_skip_comment()` | skip from `#` to end of line (does not consume line-ending) |
    | `_parse_key()` | read a bare key (`[A-Za-z0-9_-]+`) |
-   | `_parse_key_value(result)` | parse `key = value`, store in result, enforce EOL |
-   | `_parse_quoted_key_value(result)` | parse `"key" = value` or `'key' = value` |
+   | `_parse_key_value(result, target)` | parse `key = value`, store in target, enforce EOL |
+   | `_parse_quoted_key_value(result, target)` | parse `"key" = value` or `'key' = value` |
    | `_parse_string_value()` | string dispatcher — dispatches to basic / literal / multi-line |
+   | `_parse_quoted_key_string()` | parse single-line quoted string (for keys, rejects multi-line) |
+   | `_parse_table_header(result, target)` | parse `[name]` header, create nested table, update `_current_target` |
+   | `_parse_dotted_key_value(result, target, first_key)` | parse `a.b.c = value`, build nested structure under *target* |
    | `_parse_basic_string()` | double-quoted string with escape processing |
    | `_parse_literal_string()` | single-quoted string, no escapes |
    | `_parse_multiline_basic_string()` | `"""..."""` with escapes and line-ending backslash |
@@ -64,6 +80,14 @@ Core parser module, organised as:
    | `_parse_basic_escape()` | resolve `\b`, `\t`, `\n`, `\f`, `\r`, `\"`, `\\` |
    | `_parse_unicode_escape(n)` | resolve `\uXXXX` or `\UXXXXXXXX` with validation |
    | `_parse_value()` | **value dispatcher** — one clearly marked hook per value kind |
+
+   Table-ownership helpers (for redefinition tracking):
+
+   | Method | Role |
+   |--------|------|
+   | `_get_table_owner(path)` | return `"header"` / `"dotted"` / `None` |
+   | `_set_table_owner(path, kind)` | record creation kind |
+   | `_table_owner_of(result, parts)` | walk *result* to find owner at dotted path |
 
 3. **Datetime helpers** — called from the number parser's date/time detection:
 
@@ -103,8 +127,8 @@ Each later area extends `_parse_value()` (or the top-level loop in `parse()`):
 | **datetimes** | `_parse_value()` | date/time patterns (`YYYY-MM-DD`, `T`, `:`, fractional seconds, `Z`, `±hh:mm`) |
 | **arrays** | `_parse_value()` | `'['` → array of values, closing `']'` |
 | **inline-tables** | `_parse_value()` | `'{'` → inline-table key/value pairs, closing `'}'` |
-| **tables** | `parse()` loop | `'['` (single) → table header `[name]` with dotted key support |
-| **array-tables** | `parse()` loop | `'['` then `'['` → array-of-tables header `[[name]]` |
+| **tables** | `parse()` loop | `[name]` → table header with dotted key support; tracks `_current_target` and `_table_owners` |
+| **array-tables** | `parse()` loop | `[[name]]` → array-of-tables header; raises NotImplementedError |
 | **redefinition** | `_parse_key_value()` + result handling | Track key ownership; raise `TOMLDecodeError` on duplicates / overwrites |
 
 The dispatcher in `_parse_value()` uses one `if` block per value kind, each

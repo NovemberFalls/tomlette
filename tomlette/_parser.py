@@ -68,6 +68,34 @@ class _Parser:
         self._line = 1
         self._col = 1
         self._len = len(text)
+        # Track how each table node was created for redefinition support.
+        # Key: dotted path string (e.g. "a.b.c"), Value: "header" | "dotted"
+        self._table_owners: dict[str, str] = {}
+        # The dict where key-value pairs are currently stored.
+        # Initially the root result dict; updated by table headers.
+        self._current_target: dict | None = None
+
+    # -- table ownership helpers (for redefinition support) ────────────
+
+    def _get_table_owner(self, path: str) -> str | None:
+        """Return 'header' or 'dotted' if a table was explicitly created."""
+        return self._table_owners.get(path)
+
+    def _set_table_owner(self, path: str, kind: str) -> None:
+        """Record that a table at *path* was created by *kind*."""
+        self._table_owners[path] = kind
+
+    def _table_owner_of(self, result: dict, parts: list[str]) -> str | None:
+        """Return the creation kind of a table at the given dotted path,
+        or None if it doesn't exist as an explicitly-owned table."""
+        current = result
+        for part in parts:
+            if not isinstance(current, dict):
+                return None
+            if part not in current:
+                return None
+            current = current[part]
+        return self._get_table_owner(".".join(parts))
 
     # -- cursor accessors --
 
@@ -191,6 +219,11 @@ class _Parser:
     def parse(self) -> dict:
         """Parse the document and return a flat dict of key -> value."""
         result: dict = {}
+        # The "current table" context. Key-value pairs are stored
+        # in this dict (or created inside the dotted-key path, which
+        # always builds from the root ``result``).
+        self._current_target: dict = result
+
         while not self._at_end():
             self._skip_ws_and_newlines()
             if self._at_end():
@@ -202,22 +235,163 @@ class _Parser:
             elif ch == "\r":
                 self._error("bare CR not allowed as line ending")
             elif ch in self._BARE_KEY_CHARS:
-                self._parse_key_value(result)
+                self._parse_key_value(result, self._current_target)
             elif ch in '"\'':
                 # Quoted key — parse the quoted string as a key,
                 # then parse the key=value pair.
-                self._parse_quoted_key_value(result)
+                self._parse_quoted_key_value(result, self._current_target)
             else:
                 if ch == "[":
-                    raise NotImplementedError(
-                        "table headers not yet implemented"
-                    )
-                self._error("unexpected character")
+                    self._parse_table_header(result, self._current_target)
+                else:
+                    self._error("unexpected character")
 
         return result
 
-    def _parse_quoted_key_value(self, result: dict) -> None:
-        """Parse a quoted-key = value pair and store in result."""
+    # ── table header parsing (TABLES AREA) ────────────────────────────
+
+    def _parse_table_header(
+        self, result: dict, current_target: dict,
+    ) -> None:
+        """Parse a standard table header ``[name]``.
+
+        Handles bare keys, quoted keys, and dotted key paths.
+        Creates implicit super-tables as needed.
+        Only a comment may follow the closing ``]`` on the same line.
+        """
+        self._advance()  # consume '['
+
+        # Check for array-of-tables header
+        if self._peek() == "[":
+            raise NotImplementedError(
+                "array of tables not yet implemented"
+            )
+
+        # Must have a key part (empty name is invalid)
+        if self._peek() == "]":
+            self._error("empty table name is not allowed")
+
+        # Parse the name parts: [a] or [a.b] or ["a"] or [a."b"]
+        key_parts: list[str] = []
+
+        while True:
+            # Allow whitespace before each key part
+            self._skip_ws()
+            if self._at_end():
+                self._error("missing closing ']' in table header")
+            ch = self._peek()
+            if ch == '"':
+                key_parts.append(self._parse_quoted_key_string())
+            elif ch == "'":
+                key_parts.append(self._parse_quoted_key_string())
+            elif ch in self._BARE_KEY_CHARS:
+                key_parts.append(self._parse_key())
+            else:
+                self._error("expected key part in table header")
+
+            # Skip whitespace after key part
+            self._skip_ws()
+
+            if self._at_end():
+                self._error("missing closing ']' in table header")
+
+            if self._peek() == "]":
+                # End of table name
+                self._advance()  # consume ']'
+                break
+
+            if self._peek() == ".":
+                # Dotted path: must be followed by another key part
+                self._advance()  # consume '.'
+                # After dot, skip whitespace
+                self._skip_ws()
+                if self._at_end() or self._peek() == ".":
+                    self._error("trailing dot in table header")
+                # Loop continues to parse next key part
+                continue
+
+            self._error("invalid character in table header")
+
+        # After ']', only whitespace and comment(s) allowed before EOL/EOF
+        self._skip_ws()
+        if not self._at_end() and self._peek() == "#":
+            self._skip_comment()
+        # Consume the newline if present
+        if not self._at_end():
+            ch = self._peek()
+            if ch == "\n":
+                self._advance()
+            elif ch == "\r":
+                if self._peek(1) == "\n":
+                    self._advance()  # advances past \r\n
+                else:
+                    self._error("bare CR not allowed")
+            elif ch in " \t":
+                # trailing whitespace without comment/newline — check for more
+                self._skip_ws()
+                if not self._at_end() and self._peek() == "#":
+                    self._skip_comment()
+                # After comment, consume newline
+                if not self._at_end():
+                    ch = self._peek()
+                    if ch == "\n":
+                        self._advance()
+                    elif ch == "\r":
+                        if self._peek(1) == "\n":
+                            self._advance()
+                        else:
+                            self._error("bare CR not allowed")
+                    else:
+                        self._error("expected end of line or comment")
+            else:
+                self._error("expected end of line or comment after table header")
+
+        # Build nested table structure from key_parts, tracking ownership.
+        # Intermediate tables are always created in the root ``result`` dict.
+        current = result
+        for i, key_part in enumerate(key_parts[:-1]):
+            if key_part not in current:
+                current[key_part] = {}
+            elif not isinstance(current[key_part], dict):
+                self._error("cannot create sub-table because parent is not a table")
+            # Record implicit ownership for intermediate tables
+            path = ".".join(key_parts[: i + 1])
+            existing = self._table_owner_of(current, [key_part])
+            if existing is None:
+                self._set_table_owner(path, "implicit")
+            current = current[key_part]
+        # Final key: must be a table (dict).
+        # If the table was created implicitly (by a sub-header or dotted key),
+        # reuse the existing dict rather than overwriting it.
+        # Reject only if explicitly defined by a previous header or dotted key.
+        final_key = key_parts[-1]
+        final_path = ".".join(key_parts)
+        if final_key in current:
+            existing_owner = self._get_table_owner(final_path)
+            if existing_owner is not None and existing_owner != "implicit":
+                self._error("duplicate key in table header")
+            # Allow implicit super-table: reuse the existing dict
+            if not isinstance(current[final_key], dict):
+                self._error("cannot create sub-table because parent is not a table")
+            # Reuse existing dict (don't overwrite with {})
+        else:
+            current[final_key] = {}
+        # Record ownership
+        existing = self._get_table_owner(final_path)
+        if existing is None:
+            self._set_table_owner(final_path, "header")
+        # Update the current target to the final table dict so that
+        # subsequent key-value pairs are stored here.
+        self._current_target = current[final_key]
+
+    def _parse_quoted_key_value(
+        self, result: dict, current_target: dict,
+    ) -> None:
+        """Parse a quoted-key = value pair and store in the current target.
+
+        Handles single quoted keys and dotted keys starting with a
+        quoted key part (e.g. ``"count"."c" = 3``).
+        """
         # Quoted keys must only be single-line basic or literal strings.
         # Reject multi-line quotes (""" or ''') immediately.
         ch = self._peek()
@@ -236,12 +410,18 @@ class _Parser:
                     "multi-line strings are not allowed as quoted keys"
                 )
 
-        # Record key start for duplicate-key check
+        # Parse the first key part (always quoted)
         key_line = self._line
         key_col = self._col
-        # Parse the quoted key as a string value
-        key = self._parse_string_value()
+        first_key = self._parse_quoted_key_string()
         self._skip_ws()
+
+        # Check for dotted key continuation
+        if not self._at_end() and self._peek() == ".":
+            self._advance()  # consume the '.'
+            self._parse_dotted_key_value(result, current_target, first_key, key_line, key_col)
+            return
+
         if self._at_end() or self._peek() != "=":
             self._error("expected '=' after quoted key")
         self._advance()  # consume '='
@@ -252,9 +432,9 @@ class _Parser:
         value = self._parse_value()
 
         # Duplicate-key check
-        if key in result:
+        if first_key in current_target:
             raise TOMLDecodeError("duplicate key", key_line, key_col)
-        result[key] = value
+        current_target[first_key] = value
 
         # After value: EOL or EOF
         self._skip_ws()
@@ -282,8 +462,13 @@ class _Parser:
             self._advance()
         return self.text[start : self.pos]
 
-    def _parse_key_value(self, result: dict) -> None:
-        """Parse *key = value* and store in result.
+    def _parse_key_value(
+        self, result: dict, current_target: dict,
+    ) -> None:
+        """Parse *key = value* and store in current_target.
+
+        Handles dotted keys like ``a.b.c = value`` by creating
+        nested tables as needed (always from root ``result``).
 
         After the value, expects end-of-line (LF or CRLF, bare comment, or
         EOF).
@@ -291,15 +476,16 @@ class _Parser:
         # Record the key's start line/col for R4 (duplicate-key errors).
         key_line = self._line
         key_col = self._col
+
+        # Parse the first key part (bare key only)
         key = self._parse_key()
         self._skip_ws()
 
-        # Dotted keys (a '.' after a bare key, with or without whitespace)
-        # are unsupported syntax.
+        # Check for dotted key (dot after bare key, with optional whitespace)
         if not self._at_end() and self._peek() == ".":
-            raise NotImplementedError(
-                "dotted keys not yet implemented"
-            )
+            self._advance()  # consume the '.'
+            self._parse_dotted_key_value(result, current_target, key, key_line, key_col)
+            return
 
         if self._at_end() or self._peek() != "=":
             self._error("expected '='")
@@ -312,10 +498,10 @@ class _Parser:
         value = self._parse_value()
 
         # Duplicate-key check (CONTRACT §3: never silently accept; R4).
-        if key in result:
+        if key in current_target:
             raise TOMLDecodeError("duplicate key", key_line, key_col)
 
-        result[key] = value
+        current_target[key] = value
 
         # After value: skip trailing whitespace, expect EOL or EOF
         self._skip_ws()
@@ -333,6 +519,94 @@ class _Parser:
             else:
                 self._error("expected end of line or comment")
         # If at end, we're good (EOF after value is OK)
+
+    def _parse_dotted_key_value(
+        self, result: dict, target: dict,
+        first_key: str,
+        key_line: int, key_col: int,
+    ) -> None:
+        """Parse a dotted key like *a.b.c = value*.
+
+        Creates intermediate tables under *target* (which is usually the
+        root ``result`` at the top level, or a table dict inside a table
+        header).  ``first_key`` is the already-parsed first key part.
+        """
+        key_parts: list[str] = [first_key]
+
+        while True:
+            # We're positioned right after the '.'
+            self._skip_ws()  # skip whitespace after dot
+            # Parse next key part: quoted or bare
+            ch = self._peek()
+            if ch == '"':
+                key_parts.append(self._parse_quoted_key_string())
+            elif ch == "'":
+                key_parts.append(self._parse_quoted_key_string())
+            elif ch in self._BARE_KEY_CHARS:
+                key_parts.append(self._parse_key())
+            else:
+                self._error("expected key part in dotted key")
+
+            self._skip_ws()
+            if self._at_end():
+                self._error("missing value for dotted key")
+
+            if self._peek() == "=":
+                break
+            if self._peek() != ".":
+                self._error("expected '=' or '.' in dotted key")
+
+            self._advance()  # consume '.', loop continues
+
+        # '=' is now at current position
+        self._advance()  # consume '='
+        self._skip_ws()
+
+        if self._at_end():
+            self._error("missing value")
+
+        value = self._parse_value()
+
+        # Build nested structure, tracking ownership.
+        current = target
+        for i, part in enumerate(key_parts[:-1]):
+            if part not in current:
+                current[part] = {}
+            elif not isinstance(current[part], dict):
+                self._error(
+                    "cannot create sub-table because parent is not a table"
+                )
+            # Record dotted ownership for intermediate tables
+            path = ".".join(key_parts[: i + 1])
+            existing = self._get_table_owner(path)
+            if existing is None:
+                self._set_table_owner(path, "dotted")
+            current = current[part]
+
+        final_key = key_parts[-1]
+        final_path = ".".join(key_parts)
+        if final_key in current:
+            # Allow: implicit super-table being overwritten with a value
+            existing_owner = self._get_table_owner(final_path)
+            if existing_owner is not None:
+                raise TOMLDecodeError("duplicate key", key_line, key_col)
+        current[final_key] = value
+
+        # After value: skip trailing whitespace, expect EOL or EOF
+        self._skip_ws()
+        if not self._at_end():
+            ch = self._peek()
+            if ch == "#":
+                self._skip_comment()
+            elif ch == "\n":
+                self._advance()
+            elif ch == "\r":
+                if self._peek(1) == "\n":
+                    self._advance()
+                else:
+                    self._error("bare CR not allowed")
+            else:
+                self._error("expected end of line or comment")
 
     # -- value dispatcher --
     # One clearly marked hook per value kind.  Areas are implemented
@@ -375,6 +649,28 @@ class _Parser:
                 self._advance()
                 self._advance()
                 return self._parse_multiline_literal_string()
+            return self._parse_literal_string()
+
+    def _parse_quoted_key_string(self) -> str:
+        """Parse a single-line quoted string (for keys).
+
+        Rejects multi-line strings with a proper TOMLDecodeError.
+        """
+        ch = self._peek()
+        if ch == '"':
+            # Reject multi-line basic strings
+            if (self.pos + 2 < self._len
+                    and self.text[self.pos + 1] == '"'
+                    and self.text[self.pos + 2] == '"'):
+                self._error("multi-line strings are not allowed as quoted keys")
+            return self._parse_basic_string()
+        else:
+            # ch == "'"
+            # Reject multi-line literal strings
+            if (self.pos + 2 < self._len
+                    and self.text[self.pos + 1] == "'"
+                    and self.text[self.pos + 2] == "'"):
+                self._error("multi-line strings are not allowed as quoted keys")
             return self._parse_literal_string()
 
     def _parse_basic_string(self) -> str:
