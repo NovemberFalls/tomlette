@@ -1881,6 +1881,190 @@ class _Parser:
 
     # ── arrays (IMPLEMENTED) ───────────────────────────────────────────
 
+    def _skip_inline_ws(self):
+        """Skip only horizontal whitespace and comments inside inline tables.
+
+        NEWLINES are NOT skipped - if a newline is encountered, a
+        TOMLDecodeError is raised because inline tables must be on a
+        single line (newlines inside multi-line string values are OK
+        because they are consumed by the value parser, not here).
+        """
+        while not self._at_end():
+            ch = self._peek()
+            if ch in " \t":
+                self._advance()
+            elif ch == "#":
+                self._skip_comment()
+            elif ch == "\r":
+                if self._peek(1) == "\n":
+                    self._error("newlines are not allowed inside inline tables")
+                else:
+                    self._error("bare CR not allowed")
+            elif ch == "\n":
+                self._error("newlines are not allowed inside inline tables")
+            else:
+                break
+
+    def _parse_inline_table(self) -> dict:
+        """Parse an inline table value ``{ key = value, ... }`` -> Python ``dict``.
+
+        Per TOML 1.0.0:
+        * All on one line - newlines inside are forbidden except within
+          multi-line string values.
+        * No trailing comma after the last key-value pair.
+        * No leading or doubled commas.
+        * Empty ``{}`` is allowed.
+        * Keys may be bare, single-quoted, or double-quoted, and dotted
+          keys build nested tables *inside* this inline table.
+        * Values may be any TOML value type, including nested inline
+          tables and arrays of inline tables.
+        * Duplicate keys inside one inline table raise ``TOMLDecodeError``.
+        """
+        # ``{`` already consumed by caller
+        result: dict = {}
+
+        self._advance()  # consume '{'
+
+        self._skip_inline_ws()
+
+        if self._at_end():
+            self._error("missing closing '}' for inline table")
+
+        # Empty inline table: ``}``
+        if self._peek() == "}":
+            self._advance()  # consume '}'
+            return result
+
+        # Parse key-value pairs
+        while True:
+            self._skip_inline_ws()
+
+            if self._at_end():
+                self._error("missing closing '}' for inline table")
+
+            ch = self._peek()
+
+            # Closing brace -> end of inline table
+            if ch == "}":
+                self._advance()
+                return result
+
+            # Comma without preceding value -> leading or double comma
+            if ch == ",":
+                self._error("comma without preceding value")
+
+            # Parse the key
+            key_line = self._line
+            key_col = self._col
+            first_key = self._parse_inline_key()
+
+            self._skip_inline_ws()
+
+            # Check for dotted key continuation inside the inline table
+            if not self._at_end() and self._peek() == ".":
+                # Dotted key: build nested tables inside this inline table
+                key_parts: list[str] = [first_key]
+                self._advance()  # consume the first '.' (after first_key)
+                while True:
+                    self._skip_inline_ws()
+                    if self._at_end():
+                        self._error("trailing dot in inline table key")
+                    # Parse next key part
+                    k = self._parse_inline_key()
+                    key_parts.append(k)
+                    self._skip_inline_ws()
+                    if self._at_end():
+                        self._error("missing value for dotted key in inline table")
+                    if self._peek() == "=":
+                        break
+                    if self._peek() != ".":
+                        self._error("expected '=' or '.' in dotted inline table key")
+                    self._advance()  # consume '.', continue loop
+
+                # '=' is at current position
+                self._advance()  # consume '='
+                self._skip_inline_ws()
+                if self._at_end():
+                    self._error("missing value for dotted key in inline table")
+
+                value = self._parse_value()
+
+                # Build nested structure inside result
+                current = result
+                for i, part in enumerate(key_parts[:-1]):
+                    if part not in current:
+                        current[part] = {}
+                    elif not isinstance(current[part], dict):
+                        self._error(
+                            "cannot create sub-table because parent is not a table"
+                        )
+                    current = current[part]
+
+                final_key = key_parts[-1]
+                if final_key in current:
+                    raise TOMLDecodeError("duplicate key", key_line, key_col)
+                current[final_key] = value
+
+            else:
+                # Simple (non-dotted) key
+                if self._at_end() or self._peek() != "=":
+                    self._error("expected '=' after key in inline table")
+                self._advance()  # consume '='
+                self._skip_inline_ws()
+                if self._at_end():
+                    self._error("missing value in inline table")
+
+                value = self._parse_value()
+
+                # Duplicate key check
+                if first_key in result:
+                    raise TOMLDecodeError("duplicate key", key_line, key_col)
+                result[first_key] = value
+
+            # After value: skip inline whitespace/comments
+            self._skip_inline_ws()
+
+            if self._at_end():
+                self._error("missing closing '}' for inline table")
+
+            ch = self._peek()
+
+            if ch == ",":
+                # Consume comma and continue
+                self._advance()
+                self._skip_inline_ws()
+
+                if self._at_end():
+                    self._error("missing closing '}' for inline table")
+
+                ch = self._peek()
+                if ch == "}":
+                    # Trailing comma before closing brace -> error
+                    self._error("trailing comma in inline table")
+                if ch == ",":
+                    self._error("comma without preceding value")
+                # Continue to next key-value pair
+                continue
+
+            elif ch == "}":
+                self._advance()
+                return result
+
+            else:
+                self._error("missing separator between key-value pairs in inline table")
+
+    def _parse_inline_key(self) -> str:
+        """Parse a key inside an inline table: bare, double-quoted, or single-quoted."""
+        ch = self._peek()
+        if ch == '"':
+            return self._parse_quoted_key_string()
+        elif ch == "'":
+            return self._parse_quoted_key_string()
+        elif ch in self._BARE_KEY_CHARS:
+            return self._parse_key()
+        else:
+            self._error("expected key in inline table")
+
     def _parse_array(self):
         """Parse a TOML array value ``[ ... ]`` → Python ``list``.
 
@@ -1913,14 +2097,15 @@ class _Parser:
                 self._error("comma without preceding value")
 
             # Inline tables are not yet implemented (later area)
+            # Inline tables: parse inline table value
             if ch == "{":
-                raise NotImplementedError(
-                    "inline tables not yet implemented"
-                )
-
-            # Parse the value element
-            val = self._parse_value()
-            arr.append(val)
+                val = self._parse_inline_table()
+                arr.append(val)
+                # Continue to the normal post-value handling below
+            else:
+                # Parse the value element
+                val = self._parse_value()
+                arr.append(val)
 
             # After value: skip whitespace/newlines/comments
             self._skip_ws_newlines_comments()
@@ -2033,7 +2218,7 @@ class _Parser:
 
         # ── inline tables (NOT YET IMPLEMENTED) ──────────────────────
         if ch == "{":
-            raise NotImplementedError("inline tables not yet implemented")
+            return self._parse_inline_table()
 
         # ── unrecognized character (definitely invalid) ──────────────
         self._error("invalid value")
