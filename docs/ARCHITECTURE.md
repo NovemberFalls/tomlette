@@ -65,6 +65,18 @@ Core parser module, organised as:
    | `_parse_unicode_escape(n)` | resolve `\uXXXX` or `\UXXXXXXXX` with validation |
    | `_parse_value()` | **value dispatcher** — one clearly marked hook per value kind |
 
+3. **Datetime helpers** — called from the number parser's date/time detection:
+
+    | Method | Role |
+    |--------|------|
+    | `_looks_like_date(pos)` | `True` if `text[pos] == '-'` and `text[pos+2]` is a digit (date-like) |
+    | `_looks_like_time(pos)` | `True` if `text[pos] == ':'` and `text[pos+1]` is a digit (time-like) |
+    | `_parse_datetime(err_line, err_col, expect_date)` | top-level dispatcher — delegates to date, time, or date-time parsers |
+    | `_parse_local_date(err_line, err_col)` | parse `YYYY-MM-DD`, return `date` (validates month 1-12, day against month/year including leap year) |
+    | `_parse_time_value(err_line, err_col, require_seconds)` | parse `HH:MM` or `HH:MM:SS(.frac)`, return `time` |
+    | `_parse_offset_value(err_line, err_col)` | parse `Z` / `z` / ±HH:MM, return `timezone` |
+    | `_read_fixed_digits(count, err_line, err_col)` | read exactly *count* digits, error on failure |
+
    Error helpers:
 
    - `_error(msg)` raises `TOMLDecodeError(msg, self._line, self._col)` at current position

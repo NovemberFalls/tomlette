@@ -161,37 +161,41 @@ def test_r1_error_position_double_underscore():
     assert exc.col == 5
 
 
-# ── time token detection (NotImplementedError until datetimes area) ──
+# ── time token handling (datetimes area now implemented) ──────────────
 
-def test_time_token_12_32_00_raises_not_implemented():
-    """a = 12:32:00 must raise NotImplementedError — time syntax is not
-    yet implemented (belongs to the datetimes area)."""
-    with pytest.raises(NotImplementedError):
-        tomlette.loads("a = 12:32:00")
+from datetime import time
 
 
-def test_time_token_07_32_00_raises_not_implemented():
-    """a = 07:32:00 must raise NotImplementedError — time syntax is not
-    yet implemented (belongs to the datetimes area)."""
-    with pytest.raises(NotImplementedError):
-        tomlette.loads("a = 07:32:00")
+def test_time_token_12_32_00_parses():
+    """a = 12:32:00 is a valid local time."""
+    result = tomlette.loads("a = 12:32:00")
+    assert result["a"] == time(12, 32, 0)
 
 
-def test_time_token_1_32_00_raises_not_implemented():
-    """a = 1:32:00 must raise NotImplementedError — time-like token."""
-    with pytest.raises(NotImplementedError):
+def test_time_token_07_32_00_parses():
+    """a = 07:32:00 is a valid local time (leading zero OK for time)."""
+    result = tomlette.loads("a = 07:32:00")
+    assert result["a"] == time(7, 32, 0)
+
+
+def test_time_token_1_32_00_raises_decode_error():
+    """a = 1:32:00 must raise TOMLDecodeError — single-digit hour."""
+    from tomlette import TOMLDecodeError
+    with pytest.raises(TOMLDecodeError):
         tomlette.loads("a = 1:32:00")
 
 
-def test_time_token_0_32_00_raises_not_implemented():
-    """a = 0:32:00 must raise NotImplementedError — time-like token."""
-    with pytest.raises(NotImplementedError):
+def test_time_token_0_32_00_raises_decode_error():
+    """a = 0:32:00 must raise TOMLDecodeError — single-digit hour."""
+    from tomlette import TOMLDecodeError
+    with pytest.raises(TOMLDecodeError):
         tomlette.loads("a = 0:32:00")
 
 
-def test_time_token_0_32_raises_not_implemented():
-    """a = 0:32 must raise NotImplementedError — time-like token."""
-    with pytest.raises(NotImplementedError):
+def test_time_token_0_32_raises_decode_error():
+    """a = 0:32 must raise TOMLDecodeError — single-digit hour, no seconds."""
+    from tomlette import TOMLDecodeError
+    with pytest.raises(TOMLDecodeError):
         tomlette.loads("a = 0:32")
 
 
@@ -475,3 +479,60 @@ def test_r1_terminator_zero_exp_junk():
         exc = e
     assert exc is not None
     assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+# ── offset hour/minute validation (approver fix) ─────────────────────────
+
+def test_offset_hour_24_rejected():
+    """a = 1979-05-27T07:32:00+24:00 must raise TOMLDecodeError —
+    offset hours must be 00-23 (TOML 1.0.0 / RFC 3339)."""
+    from tomlette import TOMLDecodeError
+    exc = None
+    try:
+        tomlette.loads("a = 1979-05-27T07:32:00+24:00")
+    except TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    # Error should point at first char of value (R1)
+    assert exc.col == 5, f"expected col 5 (R1), got col {exc.col}"
+
+
+def test_offset_hour_25_rejected():
+    """a = 1985-06-18 17:04:07+25:00 must raise TOMLDecodeError."""
+    from tomlette import TOMLDecodeError
+    exc = None
+    try:
+        tomlette.loads("a = 1985-06-18 17:04:07+25:00")
+    except TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5 (R1), got col {exc.col}"
+
+
+# ── date trailing junk error positions (approver fix for space branch) ──
+
+def test_date_trailing_junk_single_space():
+    """a = 1979-05-27 x must raise TOMLDecodeError at col 16 (the 'x'),
+    not at col 5 (the date start).  The space is only consumed if a time
+    follows; otherwise the date is returned as-is and the caller sees the
+    trailing junk."""
+    exc = None
+    try:
+        tomlette.loads("a = 1979-05-27 x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 16, f"expected col 16, got col {exc.col}"
+
+
+def test_date_trailing_junk_double_space():
+    """a = 1979-05-27  x must also error at the 'x' (col 17), same
+    principle — the space branch doesn't consume the space when no time
+    follows."""
+    exc = None
+    try:
+        tomlette.loads("a = 1979-05-27  x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 17, f"expected col 17, got col {exc.col}"
