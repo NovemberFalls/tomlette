@@ -1043,10 +1043,10 @@ class _Parser:
         """Parse +0.xxx or -0.xxx (sign already consumed, 0 already consumed)."""
         if self._peek() == ".":
             result = self._parse_float_after_decimal("0", self.pos,
-                                                     self._line, self._col)
+                                                     err_line, err_col)
         else:
             result = self._parse_float_exp_after_int("0", self.pos,
-                                                     self._line, self._col)
+                                                     err_line, err_col)
         if sign == "-":
             result = -result
         return result

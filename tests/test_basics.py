@@ -251,3 +251,71 @@ def test_hex_over_64bit():
     """0x8000000000000000 is out of range."""
     with pytest.raises(tomlette.TOMLDecodeError):
         tomlette.loads("a = 0x8000000000000000")
+
+
+# ── signed-zero float R1 error positions ─────────────────────────────────
+
+def test_r1_signed_zero_trailing_dot():
+    """a = -0. must report error at first char of value (col 5), not the dot."""
+    exc = None
+    try:
+        tomlette.loads("a = -0.")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_trailing_exp():
+    """a = -0e must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -0e")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_bad_fraction():
+    """a = +0.5_ must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = +0.5_")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_bad_float():
+    """a = -0.1__2 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -0.1__2")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_dot_exp():
+    """a = -0.e1 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -0.e1")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_signed_zero_exp():
+    """a = +0e must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = +0e")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
