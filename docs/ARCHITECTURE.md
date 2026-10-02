@@ -55,6 +55,14 @@ Core parser module, organised as:
    | `_skip_comment()` | skip from `#` to end of line (does not consume line-ending) |
    | `_parse_key()` | read a bare key (`[A-Za-z0-9_-]+`) |
    | `_parse_key_value(result)` | parse `key = value`, store in result, enforce EOL |
+   | `_parse_quoted_key_value(result)` | parse `"key" = value` or `'key' = value` |
+   | `_parse_string_value()` | string dispatcher — dispatches to basic / literal / multi-line |
+   | `_parse_basic_string()` | double-quoted string with escape processing |
+   | `_parse_literal_string()` | single-quoted string, no escapes |
+   | `_parse_multiline_basic_string()` | `"""..."""` with escapes and line-ending backslash |
+   | `_parse_multiline_literal_string()` | `'''...'''`, no escapes |
+   | `_parse_basic_escape()` | resolve `\b`, `\t`, `\n`, `\f`, `\r`, `\"`, `\\` |
+   | `_parse_unicode_escape(n)` | resolve `\uXXXX` or `\UXXXXXXXX` with validation |
    | `_parse_value()` | **value dispatcher** — one clearly marked hook per value kind |
 
    Error helper:
