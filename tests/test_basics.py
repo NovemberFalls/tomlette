@@ -479,3 +479,31 @@ def test_r1_terminator_zero_exp_junk():
         exc = e
     assert exc is not None
     assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+# ── offset hour/minute validation (approver fix) ─────────────────────────
+
+def test_offset_hour_24_rejected():
+    """a = 1979-05-27T07:32:00+24:00 must raise TOMLDecodeError —
+    offset hours must be 00-23 (TOML 1.0.0 / RFC 3339)."""
+    from tomlette import TOMLDecodeError
+    exc = None
+    try:
+        tomlette.loads("a = 1979-05-27T07:32:00+24:00")
+    except TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    # Error should point at first char of value (R1)
+    assert exc.col == 5, f"expected col 5 (R1), got col {exc.col}"
+
+
+def test_offset_hour_25_rejected():
+    """a = 1985-06-18 17:04:07+25:00 must raise TOMLDecodeError."""
+    from tomlette import TOMLDecodeError
+    exc = None
+    try:
+        tomlette.loads("a = 1985-06-18 17:04:07+25:00")
+    except TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5 (R1), got col {exc.col}"

@@ -1338,13 +1338,22 @@ class _Parser:
             if not self._at_end() and self._peek() in 'Zz':
                 tz = timezone.utc
                 self._advance()
-                return datetime.combine(date_val, time_val, tzinfo=tz)
+                try:
+                    return datetime.combine(date_val, time_val, tzinfo=tz)
+                except ValueError as exc:
+                    self._error_at(err_line, err_col, f"invalid value: {exc}")
             elif not self._at_end() and self._peek() in '+-':
                 tz = self._parse_offset_value(err_line, err_col)
-                return datetime.combine(date_val, time_val, tzinfo=tz)
+                try:
+                    return datetime.combine(date_val, time_val, tzinfo=tz)
+                except ValueError as exc:
+                    self._error_at(err_line, err_col, f"invalid value: {exc}")
             else:
                 # Local datetime (no offset)
-                return datetime.combine(date_val, time_val)
+                try:
+                    return datetime.combine(date_val, time_val)
+                except ValueError as exc:
+                    self._error_at(err_line, err_col, f"invalid value: {exc}")
 
         elif ch == ' ':
             self._advance()
@@ -1355,12 +1364,21 @@ class _Parser:
                 if not self._at_end() and self._peek() in 'Zz':
                     tz = timezone.utc
                     self._advance()
-                    return datetime.combine(date_val, time_val, tzinfo=tz)
+                    try:
+                        return datetime.combine(date_val, time_val, tzinfo=tz)
+                    except ValueError as exc:
+                        self._error_at(err_line, err_col, f"invalid value: {exc}")
                 elif not self._at_end() and self._peek() in '+-':
                     tz = self._parse_offset_value(err_line, err_col)
-                    return datetime.combine(date_val, time_val, tzinfo=tz)
+                    try:
+                        return datetime.combine(date_val, time_val, tzinfo=tz)
+                    except ValueError as exc:
+                        self._error_at(err_line, err_col, f"invalid value: {exc}")
                 else:
-                    return datetime.combine(date_val, time_val)
+                    try:
+                        return datetime.combine(date_val, time_val)
+                    except ValueError as exc:
+                        self._error_at(err_line, err_col, f"invalid value: {exc}")
             else:
                 # Space followed by non-digit: just a local date
                 return date_val
@@ -1400,7 +1418,10 @@ class _Parser:
         if day < 1 or day > max_day.get(month, 28):
             self._error_at(err_line, err_col, "invalid value")
 
-        return date(year, month, day)
+        try:
+            return date(year, month, day)
+        except ValueError as exc:
+            self._error_at(err_line, err_col, f"invalid value: {exc}")
 
     def _parse_time_value(self, err_line: int, err_col: int,
                           require_seconds: bool = True):
@@ -1447,10 +1468,16 @@ class _Parser:
             frac_str = frac_str.ljust(6, '0')
             microsecond = int(frac_str)
 
-        return time(hour, minute, second, microsecond)
+        try:
+            return time(hour, minute, second, microsecond)
+        except ValueError as exc:
+            self._error_at(err_line, err_col, f"invalid value: {exc}")
 
     def _parse_offset_value(self, err_line: int, err_col: int):
-        """Parse Z/z or ±HH:MM offset from current position."""
+        """Parse Z/z or ±HH:MM offset from current position.
+
+        Raises TOMLDecodeError at (err_line, err_col) on any error.
+        """
         ch = self._peek()
         if ch in 'Zz':
             self._advance()
@@ -1460,19 +1487,22 @@ class _Parser:
             sign = self._advance()  # consume + or -
             hours_s = self._read_fixed_digits(2, err_line, err_col)
             hours = int(hours_s)
-            if hours < 0 or hours > 24:
+            if hours > 23:
                 self._error_at(err_line, err_col, "invalid value")
             if self._at_end() or self._peek() != ':':
                 self._error_at(err_line, err_col, "invalid value")
             self._advance()  # consume ':'
             mins_s = self._read_fixed_digits(2, err_line, err_col)
             mins = int(mins_s)
-            if mins < 0 or mins > 59:
+            if mins > 59:
                 self._error_at(err_line, err_col, "invalid value")
             total_secs = hours * 3600 + mins * 60
             if sign == '-':
                 total_secs = -total_secs
-            return timezone(_timedelta(seconds=total_secs))
+            try:
+                return timezone(_timedelta(seconds=total_secs))
+            except ValueError as exc:
+                self._error_at(err_line, err_col, f"invalid value: {exc}")
 
     # ── number terminator check (R1) ─────────────────────────────────
 

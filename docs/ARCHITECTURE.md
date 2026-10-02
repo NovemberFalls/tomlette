@@ -63,9 +63,9 @@ Core parser module, organised as:
    | `_parse_multiline_literal_string()` | `'''...'''`, no escapes |
    | `_parse_basic_escape()` | resolve `\b`, `\t`, `\n`, `\f`, `\r`, `\"`, `\\` |
    | `_parse_unicode_escape(n)` | resolve `\uXXXX` or `\UXXXXXXXX` with validation |
-   | `
+   | `_parse_value()` | **value dispatcher** — one clearly marked hook per value kind |
 
-    Datetime helpers (called from the number parser's date/time detection):
+3. **Datetime helpers** — called from the number parser's date/time detection:
 
     | Method | Role |
     |--------|------|
