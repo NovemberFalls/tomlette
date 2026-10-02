@@ -319,3 +319,159 @@ def test_r1_signed_zero_exp():
         exc = e
     assert exc is not None
     assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+# ── number terminator R1 error positions (approver fix) ────────────────
+
+def test_r1_terminator_float_trailing_junk():
+    """a = 1.5x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1.5x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_double_dot():
+    """a = 1.5. must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1.5.")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_exp_trailing_dot():
+    """a = 1e5. must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1e5.")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_hex_trailing_junk():
+    """a = 0x1g must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0x1g")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_hex_dot():
+    """a = 0x1.5 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0x1.5")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_octal_junk():
+    """a = 0o7x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0o7x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_binary_junk():
+    """a = 0b1x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0b1x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_signed_int_junk():
+    """a = -1x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -1x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_signed_float_junk():
+    """a = -1.5x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = -1.5x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_zero_junk():
+    """a = 0z must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0z")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_inf_junk():
+    """a = inf.5 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = inf.5")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_float_exp_combined_dot():
+    """a = 1.5e5.5 must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 1.5e5.5")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_zero_decimal_junk():
+    """a = 0.5x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0.5x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"
+
+
+def test_r1_terminator_zero_exp_junk():
+    """a = 0e5x must report error at first char of value (col 5)."""
+    exc = None
+    try:
+        tomlette.loads("a = 0e5x")
+    except tomlette.TOMLDecodeError as e:
+        exc = e
+    assert exc is not None
+    assert exc.col == 5, f"expected col 5, got col {exc.col}"

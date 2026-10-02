@@ -803,15 +803,21 @@ class _Parser:
 
         # ── Signed decimal integer ─────────────────────────────────
         if ch in "+-":
-            return self._parse_signed_decimal(start_pos, err_line, err_col)
+            result = self._parse_signed_decimal(start_pos, err_line, err_col)
+            self._check_number_terminator(err_line, err_col)
+            return result
 
         # ── Unsigned: could be 0x, 0o, 0b, decimal int, or float ───
         if ch == "0":
-            return self._parse_unsigned_zero(start_pos, err_line, err_col)
+            result = self._parse_unsigned_zero(start_pos, err_line, err_col)
+            self._check_number_terminator(err_line, err_col)
+            return result
 
         # ── Decimal int or float ───────────────────────────────────
         if ch in "123456789":
-            return self._parse_decimal_number(start_pos, err_line, err_col)
+            result = self._parse_decimal_number(start_pos, err_line, err_col)
+            self._check_number_terminator(err_line, err_col)
+            return result
 
         # Fallback – shouldn't reach here
         self._error_at(err_line, err_col, "invalid value")
@@ -1256,6 +1262,22 @@ class _Parser:
             self._error_at(err_line, err_col, "consecutive underscores")
         return (digits, self.pos)
 
+    # ── number terminator check (R1) ─────────────────────────────────
+
+    def _check_number_terminator(self, err_line: int, err_col: int) -> None:
+        """Validate that the character after a complete number is a valid
+        terminator.  Raises TOMLDecodeError at (err_line, err_col) if not.
+
+        Valid terminators: end-of-input, whitespace (space/tab/newline/CR),
+        comment start (#), or separating/closing punctuation (comma, ], }).
+        """
+        if self._at_end():
+            return
+        ch = self._peek()
+        if ch in " \t\n\r#,]}":
+            return
+        self._error_at(err_line, err_col, "invalid value")
+
     # ── date/time detection helper ───────────────────────────────────
 
     def _looks_like_date(self, pos: int) -> bool:
@@ -1323,9 +1345,17 @@ class _Parser:
 
         # ── inf / nan (IMPLEMENTED) ──────────────────────────────────
         if ch == "i":
-            return self._parse_inf()
+            err_line = self._line
+            err_col = self._col
+            result = self._parse_inf()
+            self._check_number_terminator(err_line, err_col)
+            return result
         if ch == "n":
-            return self._parse_nan()
+            err_line = self._line
+            err_col = self._col
+            result = self._parse_nan()
+            self._check_number_terminator(err_line, err_col)
+            return result
 
         # ── strings (IMPLEMENTED) ────────────────────────────────────
         if ch in '"\'':
