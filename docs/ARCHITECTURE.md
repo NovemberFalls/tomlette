@@ -74,9 +74,9 @@ Core parser module, organised as:
    | Value kind | First character(s) | Hook status |
    |------------|-------------------|-------------|
    | Boolean | `t`, `f` | **implemented** (exact `true` / `false`) |
-   | inf / -inf / nan | `i`, `n` | NotImplementedError |
+   | inf / -inf / nan | `i`, `n` | **implemented** |
    | Strings (basic, literal, multi-line) | `"`, `'` | NotImplementedError |
-   | Numbers (int, float, hex, oct, bin) | `0-9`, `+`, `-` | NotImplementedError |
+   | Numbers (int, float, hex, oct, bin) | `0-9`, `+`, `-` | **implemented** |
    | Arrays | `[` | NotImplementedError |
    | Inline tables | `{` | NotImplementedError |
    | Anything else | — | `TOMLDecodeError("invalid value")` |

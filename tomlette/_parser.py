@@ -694,6 +694,542 @@ class _Parser:
         """
         return "".join(parts)
 
+    # ── inf / nan helpers (IMPLEMENTED) ──────────────────────────────
+
+    def _parse_inf(self) -> float:
+        """Parse inf, +inf, or -inf. Returns float('inf') or float('-inf')."""
+        start = self.pos
+        err_line = self._line
+        err_col = self._col
+        while not self._at_end() and self._peek() in self._BARE_KEY_CHARS:
+            self._advance()
+        word = self.text[start : self.pos]
+        if word == "inf":
+            return float('inf')
+        if word == "+inf":
+            return float('inf')
+        if word == "-inf":
+            return float('-inf')
+        # Check if it might be inf-like but invalid
+        if word.startswith("inf") or word.startswith("+inf") or word.startswith("-inf"):
+            self.pos = start
+            self._line = err_line
+            self._col = err_col
+            self._error("invalid float value")
+        # Could be something else starting with 'i'
+        self.pos = start
+        self._line = err_line
+        self._col = err_col
+        self._error("invalid value")
+
+    def _parse_signed_inf(self, sign: str) -> float:
+        """Parse inf or -inf when the sign was already consumed."""
+        start = self.pos
+        err_line = self._line
+        err_col = self._col
+        while not self._at_end() and self._peek() in self._BARE_KEY_CHARS:
+            self._advance()
+        word = self.text[start : self.pos]
+        if word == "inf":
+            if sign == "-":
+                return float('-inf')
+            return float('inf')
+        if word.startswith("inf"):
+            self.pos = start
+            self._line = err_line
+            self._col = err_col
+            self._error("invalid float value")
+        self.pos = start
+        self._line = err_line
+        self._col = err_col
+        self._error("invalid value")
+
+    def _parse_nan(self) -> float:
+        """Parse nan, +nan, or -nan. Returns float('nan')."""
+        start = self.pos
+        err_line = self._line
+        err_col = self._col
+        while not self._at_end() and self._peek() in self._BARE_KEY_CHARS:
+            self._advance()
+        word = self.text[start : self.pos]
+        if word == "nan" or word == "+nan" or word == "-nan":
+            return float('nan')
+        if word.startswith("nan") or word.startswith("+nan") or word.startswith("-nan"):
+            self.pos = start
+            self._line = err_line
+            self._col = err_col
+            self._error("invalid float value")
+        self.pos = start
+        self._line = err_line
+        self._col = err_col
+        self._error("invalid value")
+
+    def _parse_signed_nan(self, sign: str) -> float:
+        """Parse nan or -nan when the sign was already consumed."""
+        start = self.pos
+        err_line = self._line
+        err_col = self._col
+        while not self._at_end() and self._peek() in self._BARE_KEY_CHARS:
+            self._advance()
+        word = self.text[start : self.pos]
+        if word == "nan" or word == "+nan" or word == "-nan":
+            return float('nan')
+        if word.startswith("nan") or word.startswith("+nan") or word.startswith("-nan"):
+            self.pos = start
+            self._line = err_line
+            self._col = err_col
+            self._error("invalid float value")
+        self.pos = start
+        self._line = err_line
+        self._col = err_col
+        self._error("invalid value")
+
+    # ── number parsing helpers ──────────────────────────────────────
+
+    def _parse_number(self):
+        """Parse an integer or float value.
+
+        Handles: signed/unsigned decimal int, hex, oct, bin, float
+        (with fractional and/or exponent parts), and inf/nan with signs.
+
+        Date-like tokens (e.g. 1979-05-27) raise NotImplementedError.
+        """
+        ch = self._peek()
+
+        # ── Signed decimal integer ─────────────────────────────────
+        if ch in "+-":
+            return self._parse_signed_decimal()
+
+        # ── Unsigned: could be 0x, 0o, 0b, decimal int, or float ───
+        if ch == "0":
+            return self._parse_unsigned_zero()
+
+        # ── Decimal int or float ───────────────────────────────────
+        if ch in "123456789":
+            return self._parse_decimal_number()
+
+        # Fallback – shouldn't reach here
+        self._error("invalid value")
+
+    # ── signed decimal number ────────────────────────────────────────
+
+    def _parse_signed_decimal(self):
+        """Parse +N, -N, +0xN, -0oN, -0bN, +inf, -inf, +nan, -nan."""
+        sign = self._advance()  # consume + or -
+        if self._at_end():
+            self._error("expected digit or inf/nan after sign")
+
+        ch = self._peek()
+
+        # Check for inf / nan with sign
+        if ch == "i":
+            return self._parse_signed_inf(sign)
+        if ch == "n":
+            return self._parse_signed_nan(sign)
+
+        # Check for hex / oct / bin with sign (INVALID – no sign allowed)
+        if ch == "0":
+            peek1 = self._peek(1)
+            if peek1 and peek1 == "x":
+                self._error("signed hex not allowed")
+            if peek1 and peek1 in "oO":
+                self._error("signed octal not allowed")
+            if peek1 and peek1 in "bB":
+                self._error("signed binary not allowed")
+            # Signed float: 0.3, 0e3, +0.0, -0e0
+            if peek1 == "." or peek1 in "eE":
+                # Consume 0, then parse as unsigned zero (which handles . and e)
+                self._advance()  # consume '0'
+                return self._parse_signed_zero_float(sign)
+
+        # Decimal integer (possibly signed)
+        result = self._parse_signed_int()
+        if sign == "-":
+            result = -result
+        return result
+
+    def _parse_signed_int(self):
+        """Parse a signed decimal integer (+N or -N)."""
+        # (sign already consumed by _parse_signed_decimal)
+        if self._at_end():
+            self._error("expected digit after sign")
+
+        # Read integer part with optional fractional/exponent
+        val, pos = self._read_decimal_digits(with_leading_zero_check=True)
+
+        # Validate underscore placement
+        cleaned = self._validate_and_strip_underscores(val, "signed decimal")
+
+        # Check if followed by float notation
+        if not self._at_end():
+            if self._peek() == ".":
+                # Signed float with non-zero integer part
+                err_line = self._line
+                err_col = self._col
+                result = self._parse_float_after_decimal(cleaned, pos, err_line, err_col)
+                return result
+            if self._peek() in "eE":
+                err_line = self._line
+                err_col = self._col
+                result = self._parse_float_exp_after_int(cleaned, pos, err_line, err_col)
+                return result
+
+        return int(cleaned)
+
+    # ── unsigned zero prefix ─────────────────────────────────────────
+
+    def _parse_unsigned_zero(self):
+        """Parse 0, 0xN, 0oN, 0bN, 0.3, 0e3."""
+        self._advance()  # consume '0'
+        if self._at_end():
+            return 0  # bare zero
+
+        # Check what comes immediately after the consumed '0'
+        peek1 = self._peek()  # character at current position
+
+        # Hex prefix (must be lowercase 0x)
+        if peek1 == "x":
+            self._advance()  # consume 'x'
+            return self._parse_hex()
+
+        # Octal prefix (must be lowercase 0o)
+        if peek1 == "o":
+            self._advance()  # consume 'o'
+            return self._parse_octal()
+
+        # Binary prefix (must be lowercase 0b)
+        if peek1 == "b":
+            self._advance()  # consume 'b'
+            return self._parse_binary()
+
+        # Potential float (dot or exponent after bare 0)
+        if peek1 == ".":
+            return self._parse_float_after_zero()
+
+        if peek1 in "eE":
+            return self._parse_float_zero_exp()
+
+        # Potential decimal int: could be 01 (leading zero), 0-05-27 (date),
+        # or bare 0 followed by non-number.
+        return self._parse_zero_decimal()
+
+    # ── decimal number starting with non-zero digit ──────────────────
+
+    def _parse_decimal_number(self):
+        """Parse decimal int (1-9 start) or float."""
+        start = self.pos
+        err_line = self._line
+        err_col = self._col
+
+        # Read integer part
+        val_start = self.pos
+        while not self._at_end() and (
+            self._peek().isdigit() or self._peek() == "_"
+        ):
+            self._advance()
+        raw_int = self.text[val_start : self.pos]
+
+        # Validate underscore placement in integer part
+        int_part = self._validate_and_strip_underscores(raw_int, "decimal integer")
+
+        # Check what comes after
+        if self._at_end() or self._peek() in " \t":
+            # Could be a valid int or date-like (e.g. 1979-05-27)
+            if self._looks_like_date(self.pos):
+                raise NotImplementedError("date-time not yet implemented")
+            return int(int_part)
+
+        if self._peek() == "\n":
+            if self._looks_like_date(self.pos):
+                raise NotImplementedError("date-time not yet implemented")
+            return int(int_part)
+
+        # Check for date pattern (hyphen after digits)
+        if self._peek() == "-" and self._pos_is_digit(self.pos + 1):
+            raise NotImplementedError("date-time not yet implemented")
+
+        # Float: fractional and/or exponent part
+        if self._peek() == ".":
+            return self._parse_float_after_decimal(int_part, val_start, err_line, err_col)
+
+        if self._peek() in "eE":
+            return self._parse_float_exp_after_int(int_part, val_start, err_line, err_col)
+
+        # Not a number
+        self.pos = start
+        self._line = err_line
+        self._col = err_col
+        self._error("invalid value")
+        self._error("invalid value")
+
+    # ── zero followed by decimal digits ──────────────────────────────
+
+    def _parse_zero_decimal(self):
+        """Parse 0N (N is a digit) – always invalid due to leading zero.
+        Also handles 0-NN-NN date detection and capital prefixes."""
+        if self._at_end():
+            return 0
+
+        # Current position is right after the consumed '0'
+        peek1 = self._peek()
+
+        # Capital prefixes are invalid (0X, 0O, 0B)
+        if peek1 in "XO":
+            self._error("uppercase hex/oct prefix not allowed")
+
+        # Could be a date: 05-27
+        if peek1 == "-" and self._pos_is_digit(self.pos + 1):
+            raise NotImplementedError("date-time not yet implemented")
+
+        # Could be a time: 05:32
+        if peek1 == ":" and self._pos_is_digit(self.pos + 1):
+            raise NotImplementedError("date-time not yet implemented")
+
+        # Leading zero: 01, 00, 0_0, etc.
+        if peek1.isdigit() or peek1 == "_":
+            self._error("leading zero not allowed")
+
+        # Capital b is invalid (0B is not a recognized prefix)
+        if peek1 == "B":
+            self._error("uppercase binary prefix not allowed")
+
+        # Otherwise it's just bare 0 (already consumed)
+        return 0
+
+    # ── float after bare zero ────────────────────────────────────────
+
+    def _parse_float_after_zero(self):
+        """Parse 0.xxx or 0eN."""
+        if self._peek() == ".":
+            return self._parse_float_after_decimal("0", self.pos,
+                                                   self._line, self._col)
+        # exponent after 0: 0e3
+        return self._parse_float_exp_after_int("0", self.pos,
+                                               self._line, self._col)
+
+    def _parse_float_zero_exp(self):
+        """Parse 0eN."""
+        return self._parse_float_exp_after_int("0", self.pos,
+                                               self._line, self._col)
+
+    def _parse_signed_zero_float(self, sign: str):
+        """Parse +0.xxx or -0.xxx (sign already consumed, 0 already consumed)."""
+        if self._peek() == ".":
+            result = self._parse_float_after_decimal("0", self.pos,
+                                                     self._line, self._col)
+        else:
+            result = self._parse_float_exp_after_int("0", self.pos,
+                                                     self._line, self._col)
+        if sign == "-":
+            result = -result
+        return result
+
+    # ── float after decimal int ──────────────────────────────────────
+
+    def _parse_float_after_decimal(self, int_part, start, err_line, err_col):
+        """Parse N.xxx or Nxxx (where N is decimal int string)."""
+        # consume the dot
+        self._advance()
+
+        # Fractional part: must have at least one digit
+        # NOTE: leading zeros ARE allowed in fractional parts (e.g. 0.0123)
+        if self._at_end() or not self._peek().isdigit():
+            self._error("expected digit after decimal point")
+
+        frac_start = self.pos
+        while not self._at_end() and (
+            self._peek().isdigit() or self._peek() == "_"
+        ):
+            self._advance()
+        frac_part = self.text[frac_start : self.pos]
+
+        # Validate underscores in fractional part
+        if frac_part.startswith("_") or frac_part.endswith("_"):
+            self._error("underscore not surrounded by digits in float")
+        if "__" in frac_part:
+            self._error("consecutive underscores in float")
+
+        # Check for exponent after fractional part
+        if not self._at_end() and self._peek() in "eE":
+            return self._parse_float_exp_combined(
+                int_part, frac_part, start, err_line, err_col)
+
+        # Check for date pattern after value (e.g. 1.05-27)
+        if self._looks_like_date(self.pos):
+            # Not a date; the value is a complete float
+            pass
+
+        return self._compute_float(int_part, frac_part, None)
+
+    def _parse_float_exp_after_int(self, int_part, start, err_line, err_col):
+        """Parse NExx where N is the integer part."""
+        if self._looks_like_date(self.pos):
+            raise NotImplementedError("date-time not yet implemented")
+
+        exp_start = self.pos
+        self._advance()  # consume e/E
+        exp = self._read_exp_digits()
+        return self._compute_float(int_part, None, exp)
+
+    def _parse_float_exp_combined(self, int_part, frac_part, start,
+                                  err_line, err_col):
+        """Parse N.xxxExx."""
+        self._advance()  # consume e/E
+        exp = self._read_exp_digits()
+        return self._compute_float(int_part, frac_part, exp)
+
+    # ── exponent digits ──────────────────────────────────────────────
+
+    def _read_exp_digits(self) -> str:
+        """Read exponent part: optional sign + digits (with underscores).
+
+        Returns the string like '+2', '-3', '22', etc.
+        """
+        result = ""
+        if not self._at_end() and self._peek() in "+-":
+            result += self._advance()
+        start = self.pos
+        while not self._at_end() and (
+            self._peek().isdigit() or self._peek() == "_"
+        ):
+            self._advance()
+        digits = self.text[start : self.pos]
+        if not digits or digits == "_":
+            self._error("expected digits in exponent")
+        # Validate underscores
+        if digits.startswith("_") or digits.endswith("_"):
+            self._error("underscore not surrounded by digits in exponent")
+        if "__" in digits:
+            self._error("consecutive underscores in exponent")
+        result += digits
+        return result
+
+    # ── compute float ────────────────────────────────────────────────
+
+    def _compute_float(self, int_part: str, frac_part: str | None,
+                       exp_part: str | None) -> float:
+        """Build a float from parts, stripping underscores."""
+        try:
+            return float(
+                int_part.replace("_", "") +
+                ("." + frac_part.replace("_", "") if frac_part else "") +
+                ("e" + exp_part if exp_part else "")
+            )
+        except ValueError as exc:
+            self._error(f"invalid float: {exc}")
+
+    # ── hex / oct / binary parsers ───────────────────────────────────
+
+    def _parse_hex(self):
+        """Parse a hex integer (0x prefix already consumed)."""
+        return self._parse_prefixed_int("hex")
+
+    def _parse_octal(self):
+        """Parse an octal integer (0o prefix already consumed)."""
+        return self._parse_prefixed_int("octal")
+
+    def _parse_binary(self):
+        """Parse a binary integer (0b prefix already consumed)."""
+        return self._parse_prefixed_int("binary")
+
+    def _parse_prefixed_int(self, kind: str) -> int:
+        """Parse hex, octal, or binary digits after prefix already consumed."""
+        kind_map = {"hex": "0123456789abcdefABCDEF",
+                     "octal": "01234567", "binary": "01"}
+        valid_chars = set(kind_map[kind])
+        start = self.pos
+        err_line = self._line
+        err_col = self._col
+
+        while not self._at_end() and (
+            self._peek() in valid_chars or self._peek() == "_"
+        ):
+            self._advance()
+
+        digits = self.text[start : self.pos]
+        if not digits:
+            self._error(f"expected {kind} digits after 0{kind[0]}")
+
+        # Validate underscores
+        if digits.startswith("_") or digits.endswith("_"):
+            self._error(f"underscore not surrounded by digits in {kind}")
+        if "__" in digits:
+            self._error("consecutive underscores in integer")
+
+        base_map = {"hex": 16, "octal": 8, "binary": 2}
+        try:
+            return int(digits.replace("_", ""), base_map[kind])
+        except ValueError:
+            self._error(f"invalid {kind} integer")
+
+    # ── decimal digit validation ─────────────────────────────────────
+
+    def _validate_and_strip_underscores(self, digits: str, context: str) -> str:
+        """Validate underscore placement and strip them from digits.
+
+        Raises TOMLDecodeError if underscores are invalid.
+        Returns the digits with underscores removed.
+        """
+        if not digits:
+            self._error(f"expected digit in {context}")
+        if digits.startswith("_") or digits.endswith("_"):
+            self._error(f"underscore not surrounded by digits in {context}")
+        if "__" in digits:
+            self._error(f"consecutive underscores in {context}")
+        return digits.replace("_", "")
+
+    # ── decimal digits (with optional leading-zero check) ────────────
+
+    def _read_decimal_digits(self, *, with_leading_zero_check: bool = True):
+        """Read decimal digits into a string.
+
+        Returns (digits_str, end_pos).
+        If with_leading_zero_check is True, raises on 0 followed by another
+        digit/underscore (leading-zero error).
+        """
+        if with_leading_zero_check:
+            # First digit is already peeked and validated as a digit
+            first = self._peek()
+            if first == "0":
+                # Check for leading zero
+                if (self.pos + 1 < self._len
+                        and self.text[self.pos + 1] in "0123456789_"):
+                    self._error("leading zero not allowed")
+                # Bare 0 is valid — consume it
+                self._advance()
+                return ("0", self.pos)
+
+        start = self.pos
+        while not self._at_end() and (
+            self._peek().isdigit() or self._peek() == "_"
+        ):
+            self._advance()
+        digits = self.text[start : self.pos]
+        if not digits:
+            self._error("expected digit")
+        # Validate underscores
+        if digits.startswith("_") or digits.endswith("_"):
+            self._error("underscore not surrounded by digits")
+        if "__" in digits:
+            self._error("consecutive underscores")
+        return (digits, self.pos)
+
+    # ── date/time detection helper ───────────────────────────────────
+
+    def _looks_like_date(self, pos: int) -> bool:
+        """Check if position points to '-' followed by digits (date pattern)."""
+        # e.g. 1979-05-27
+        if self.pos + 1 < self._len and self.text[self.pos] == '-' \
+                and self.pos + 2 < self._len and self.text[self.pos + 2].isdigit():
+            return True
+        return False
+
+    def _pos_is_digit(self, pos: int) -> bool:
+        """Check if a given position holds a digit character."""
+        if pos < self._len:
+            return self.text[pos].isdigit()
+        return False
+
     # -- value dispatcher --
     # One clearly marked hook per value kind.  Areas are implemented
     # incrementally; each hook raises NotImplementedError until the
@@ -735,17 +1271,19 @@ class _Parser:
                 return False
             raise TOMLDecodeError("expected boolean", err_line, err_col)
 
-        # ── inf / nan (NOT YET IMPLEMENTED) ──────────────────────────
-        if ch in "in":
-            raise NotImplementedError("inf / -inf / nan not yet implemented")
+        # ── inf / nan (IMPLEMENTED) ──────────────────────────────────
+        if ch == "i":
+            return self._parse_inf()
+        if ch == "n":
+            return self._parse_nan()
 
         # ── strings (IMPLEMENTED) ────────────────────────────────────
         if ch in '"\'':
             return self._parse_string_value()
 
-        # ── numbers (NOT YET IMPLEMENTED) ────────────────────────────
+        # ── numbers (IMPLEMENTED) ────────────────────────────────────
         if ch in "0123456789+-":
-            raise NotImplementedError("numbers not yet implemented")
+            return self._parse_number()
 
         # ── arrays (NOT YET IMPLEMENTED) ─────────────────────────────
         if ch == "[":
