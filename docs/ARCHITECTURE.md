@@ -46,12 +46,19 @@ Core parser module, organised as:
    * `_current_target` — reference to the dict where the current key-value
      pair will be stored.  Initially the root result dict; updated by table
      headers so that keys after `[a.b]` go into `result["a"]["b"]`.
-   * `_table_owners` — maps dotted-path strings (e.g. `"a.b.c"`) to their
-     creation kind: `"header"` (created by a table header),
-     `"dotted"` (created by a dotted key `a.b.c = 1`), or
-     `"implicit"` (intermediate table auto-created by a dotted key or
-     sub-table header).  The redefinition area uses this map to detect
-     illegal table re-openings.
+   * `_current_target_path` — full dotted path from root to
+      `_current_target` (`None` when at root).  Updated by table
+      headers so that dotted-key ownership records use the correct
+      full path (e.g. `b.c = 1` under `[x]` records `"x.b"` not
+      `"b"`).
+   * `_table_owners` — maps FULL dotted paths from root (e.g.
+      `"x.b.c"`) to their creation kind.  Four possible kinds:
+      `"header"` (explicitly created by a table header),
+      `"dotted"` (created by a dotted key `a.b.c = 1`),
+      `"implicit"` (intermediate table auto-created by a sub-table
+      header), or `"inline"` (frozen value from an inline table;
+      reserved for the later inline-tables area).  The redefinition
+      area uses this map to detect illegal table re-openings.
 
    Public entry point:
 
@@ -71,7 +78,7 @@ Core parser module, organised as:
    | `_parse_quoted_key_value(result, target)` | parse `"key" = value` or `'key' = value` |
    | `_parse_string_value()` | string dispatcher — dispatches to basic / literal / multi-line |
    | `_parse_quoted_key_string()` | parse single-line quoted string (for keys, rejects multi-line) |
-   | `_parse_table_header(result, target)` | parse `[name]` header, create nested table, update `_current_target` |
+   | `_parse_table_header(result, target)` | parse `[name]` header, create nested table, update `_current_target` and `_current_target_path` |
    | `_parse_dotted_key_value(result, target, first_key)` | parse `a.b.c = value`, build nested structure under *target* |
    | `_parse_basic_string()` | double-quoted string with escape processing |
    | `_parse_literal_string()` | single-quoted string, no escapes |
@@ -85,9 +92,9 @@ Core parser module, organised as:
 
    | Method | Role |
    |--------|------|
-   | `_get_table_owner(path)` | return `"header"` / `"dotted"` / `None` |
-   | `_set_table_owner(path, kind)` | record creation kind |
-   | `_table_owner_of(result, parts)` | walk *result* to find owner at dotted path |
+   | `_get_table_owner(path)` | return `"header"` / `"dotted"` / `"implicit"` / `"inline"` / `None` |
+   | `_set_table_owner(path, kind)` | record creation kind (`"header"` / `"dotted"` / `"implicit"` / `"inline"`) |
+    | `_full_path(parts)` | build full dotted path from root given current context |
 
 3. **Datetime helpers** — called from the number parser's date/time detection:
 

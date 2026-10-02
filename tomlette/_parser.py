@@ -69,33 +69,36 @@ class _Parser:
         self._col = 1
         self._len = len(text)
         # Track how each table node was created for redefinition support.
-        # Key: dotted path string (e.g. "a.b.c"), Value: "header" | "dotted"
+        # Key: FULL dotted path from root (e.g. "a.b.c"), Value:
+        # "header" | "dotted" | "implicit" | "inline"
         self._table_owners: dict[str, str] = {}
         # The dict where key-value pairs are currently stored.
         # Initially the root result dict; updated by table headers.
         self._current_target: dict | None = None
+        # Full dotted path from root to _current_target (None = root).
+        self._current_target_path: str | None = None
 
     # -- table ownership helpers (for redefinition support) ────────────
 
     def _get_table_owner(self, path: str) -> str | None:
-        """Return 'header' or 'dotted' if a table was explicitly created."""
+        """Return the creation kind ('header' | 'dotted' | 'implicit' |
+        'inline') or None if not recorded."""
         return self._table_owners.get(path)
 
     def _set_table_owner(self, path: str, kind: str) -> None:
-        """Record that a table at *path* was created by *kind*."""
+        """Record that a table at *path* was created by *kind*.
+
+        *kind* is one of: "header", "dotted", "implicit", "inline".
+        """
         self._table_owners[path] = kind
 
-    def _table_owner_of(self, result: dict, parts: list[str]) -> str | None:
-        """Return the creation kind of a table at the given dotted path,
-        or None if it doesn't exist as an explicitly-owned table."""
-        current = result
-        for part in parts:
-            if not isinstance(current, dict):
-                return None
-            if part not in current:
-                return None
-            current = current[part]
-        return self._get_table_owner(".".join(parts))
+    def _full_path(self, parts: list[str]) -> str:
+        """Build the full dotted path from root for *parts*,
+        given the current table context."""
+        prefix = self._current_target_path
+        if prefix:
+            return f"{prefix}.{'.'.join(parts)}"
+        return ".".join(parts)
 
     # -- cursor accessors --
 
@@ -223,6 +226,7 @@ class _Parser:
         # in this dict (or created inside the dotted-key path, which
         # always builds from the root ``result``).
         self._current_target: dict = result
+        self._current_target_path: str | None = None
 
         while not self._at_end():
             self._skip_ws_and_newlines()
@@ -270,6 +274,12 @@ class _Parser:
         # Must have a key part (empty name is invalid)
         if self._peek() == "]":
             self._error("empty table name is not allowed")
+
+        # Record the position of the first key character inside []
+        # for R4 (first char of the key, not the bracket).
+        self._skip_ws()
+        first_key_line = self._line
+        first_key_col = self._col
 
         # Parse the name parts: [a] or [a.b] or ["a"] or [a."b"]
         key_parts: list[str] = []
@@ -347,29 +357,35 @@ class _Parser:
                 self._error("expected end of line or comment after table header")
 
         # Build nested table structure from key_parts, tracking ownership.
-        # Intermediate tables are always created in the root ``result`` dict.
+        # Table headers always build from the root ``result`` dict.
         current = result
         for i, key_part in enumerate(key_parts[:-1]):
             if key_part not in current:
                 current[key_part] = {}
             elif not isinstance(current[key_part], dict):
                 self._error("cannot create sub-table because parent is not a table")
-            # Record implicit ownership for intermediate tables
-            path = ".".join(key_parts[: i + 1])
-            existing = self._table_owner_of(current, [key_part])
-            if existing is None:
-                self._set_table_owner(path, "implicit")
+            # Record implicit ownership for intermediate tables using FULL path
+            # from root (table headers always build from root, not from
+            # _current_target).
+            implicit_path = ".".join(key_parts[: i + 1])
+            if self._get_table_owner(implicit_path) is None:
+                self._set_table_owner(implicit_path, "implicit")
             current = current[key_part]
         # Final key: must be a table (dict).
         # If the table was created implicitly (by a sub-header or dotted key),
         # reuse the existing dict rather than overwriting it.
         # Reject only if explicitly defined by a previous header or dotted key.
         final_key = key_parts[-1]
+        # Table headers always build from root, so the path is just the
+        # dot-joined key parts (no _current_target_path prefix).
         final_path = ".".join(key_parts)
         if final_key in current:
             existing_owner = self._get_table_owner(final_path)
             if existing_owner is not None and existing_owner != "implicit":
-                self._error("duplicate key in table header")
+                raise TOMLDecodeError(
+                    "duplicate key in table header",
+                    first_key_line, first_key_col,
+                )
             # Allow implicit super-table: reuse the existing dict
             if not isinstance(current[final_key], dict):
                 self._error("cannot create sub-table because parent is not a table")
@@ -380,9 +396,10 @@ class _Parser:
         existing = self._get_table_owner(final_path)
         if existing is None:
             self._set_table_owner(final_path, "header")
-        # Update the current target to the final table dict so that
+        # Update the current target and its path so that
         # subsequent key-value pairs are stored here.
         self._current_target = current[final_key]
+        self._current_target_path = final_path
 
     def _parse_quoted_key_value(
         self, result: dict, current_target: dict,
@@ -446,8 +463,7 @@ class _Parser:
                 self._advance()
             elif ch == "\r":
                 if self._peek(1) == "\n":
-                    self._advance()
-                    self._advance()
+                    self._advance()  # _advance() already handles CRLF
                 else:
                     self._error("bare CR not allowed")
             else:
@@ -576,20 +592,16 @@ class _Parser:
                 self._error(
                     "cannot create sub-table because parent is not a table"
                 )
-            # Record dotted ownership for intermediate tables
-            path = ".".join(key_parts[: i + 1])
-            existing = self._get_table_owner(path)
-            if existing is None:
-                self._set_table_owner(path, "dotted")
+            # Record dotted ownership for intermediate tables using FULL path
+            full_path = self._full_path(key_parts[: i + 1])
+            if self._get_table_owner(full_path) is None:
+                self._set_table_owner(full_path, "dotted")
             current = current[part]
 
         final_key = key_parts[-1]
-        final_path = ".".join(key_parts)
+        final_path = self._full_path(key_parts)
         if final_key in current:
-            # Allow: implicit super-table being overwritten with a value
-            existing_owner = self._get_table_owner(final_path)
-            if existing_owner is not None:
-                raise TOMLDecodeError("duplicate key", key_line, key_col)
+            raise TOMLDecodeError("duplicate key", key_line, key_col)
         current[final_key] = value
 
         # After value: skip trailing whitespace, expect EOL or EOF
