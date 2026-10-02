@@ -5,6 +5,9 @@ Works on a decoded str with an integer cursor.
 
 from __future__ import annotations
 
+from datetime import date, datetime, time, timezone
+from datetime import timedelta as _timedelta
+
 
 class TOMLDecodeError(ValueError):
     """Exception raised when TOML parsing fails.
@@ -909,7 +912,7 @@ class _Parser:
             self.pos = start_pos
             self._line = err_line
             self._col = err_col
-            raise NotImplementedError("date-time not yet implemented")
+            return self._parse_datetime(err_line, err_col, expect_date=False)
 
         # Hex prefix (must be lowercase 0x)
         if peek1 == "x":
@@ -961,10 +964,16 @@ class _Parser:
         if self._at_end() or terminator in " \t\n\r#,]}\r":
             # Could be a valid int or date-like (e.g. 1979-05-27)
             if self._looks_like_date(self.pos):
-                raise NotImplementedError("date-time not yet implemented")
+                self.pos = val_start
+                self._line = err_line
+                self._col = err_col
+                return self._parse_datetime(err_line, err_col, expect_date=True)
             # Time pattern: 12:32:00 (digits followed by : and digit)
             if self._looks_like_time(self.pos):
-                raise NotImplementedError("date-time not yet implemented")
+                self.pos = val_start
+                self._line = err_line
+                self._col = err_col
+                return self._parse_datetime(err_line, err_col, expect_date=False)
             val = int(int_part)
             # 64-bit signed range check (unsigned → max is 2^63 - 1)
             if val > 0x7FFFFFFFFFFFFFFF:
@@ -973,11 +982,17 @@ class _Parser:
 
         # Check for time pattern (colon after digits) — before date check
         if self._looks_like_time(self.pos):
-            raise NotImplementedError("date-time not yet implemented")
+            self.pos = val_start
+            self._line = err_line
+            self._col = err_col
+            return self._parse_datetime(err_line, err_col, expect_date=False)
 
         # Check for date pattern (hyphen after digits)
         if self._looks_like_date(self.pos):
-            raise NotImplementedError("date-time not yet implemented")
+            self.pos = val_start
+            self._line = err_line
+            self._col = err_col
+            return self._parse_datetime(err_line, err_col, expect_date=True)
 
         # Float: fractional and/or exponent part
         if self._peek() == ".":
@@ -1009,11 +1024,29 @@ class _Parser:
 
         # Could be a time: 07:32:00 (digit immediately after 0, then ':' + digit)
         if peek1.isdigit() and self._looks_like_time(self.pos + 1):
-            raise NotImplementedError("date-time not yet implemented")
+            self.pos = start_pos
+            self._line = err_line
+            self._col = err_col
+            return self._parse_datetime(err_line, err_col, expect_date=False)
 
         # Could be a date: 05-27
         if peek1 == "-" and self._pos_is_digit(self.pos + 1):
-            raise NotImplementedError("date-time not yet implemented")
+            self.pos = start_pos
+            self._line = err_line
+            self._col = err_col
+            return self._parse_datetime(err_line, err_col, expect_date=True)
+
+        # Could be a 4-digit year: 0001-01-01 (first 0 consumed, next 3 digits then '-')
+        if (peek1.isdigit()
+                and self.pos + 3 < self._len
+                and self.text[self.pos].isdigit()
+                and self.text[self.pos + 1].isdigit()
+                and self.text[self.pos + 2].isdigit()
+                and self.text[self.pos + 3] == '-'):
+            self.pos = start_pos
+            self._line = err_line
+            self._col = err_col
+            return self._parse_datetime(err_line, err_col, expect_date=True)
 
         # Leading zero: 01, 00, 0_0, etc.
         if peek1.isdigit() or peek1 == "_":
@@ -1098,7 +1131,10 @@ class _Parser:
     def _parse_float_exp_after_int(self, int_part, start, err_line, err_col):
         """Parse NExx where N is the integer part."""
         if self._looks_like_date(self.pos):
-            raise NotImplementedError("date-time not yet implemented")
+            self.pos = start
+            self._line = err_line
+            self._col = err_col
+            return self._parse_datetime(err_line, err_col, expect_date=True)
 
         exp_start = self.pos
         self._advance()  # consume e/E
@@ -1261,6 +1297,182 @@ class _Parser:
         if "__" in digits:
             self._error_at(err_line, err_col, "consecutive underscores")
         return (digits, self.pos)
+
+    # ── fixed digit count helper ─────────────────────────────────────
+
+    def _read_fixed_digits(self, count: int, err_line: int, err_col: int) -> str:
+        """Read exactly `count` digits, raising at (err_line, err_col) on failure."""
+        start = self.pos
+        for _ in range(count):
+            if self._at_end() or not self._peek().isdigit():
+                self._error_at(err_line, err_col, "invalid value")
+            self._advance()
+        return self.text[start: self.pos]
+
+    # ── date/time parsing ────────────────────────────────────────────
+
+    def _parse_datetime(self, err_line: int, err_col: int, expect_date: bool = True):
+        """Parse a date or date-time or time value (R1 at err_line/err_col).
+        
+        expect_date=True: parse YYYY-MM-DD (with optional time suffix)
+        expect_date=False: parse HH:MM:SS or HH:MM (time only)
+        """
+        if not expect_date:
+            return self._parse_time_value(err_line, err_col, require_seconds=True)
+        # 1. Parse local date (YYYY-MM-DD)
+        date_val = self._parse_local_date(err_line, err_col)
+
+        if self._at_end():
+            return date_val
+
+        ch = self._peek()
+
+        # 2. Check for date-time separator (T, t, or space)
+        if ch in 'Tt':
+            self._advance()
+            # Must be followed by a time
+            if not self._pos_is_digit(self.pos):
+                self._error_at(err_line, err_col, "invalid value")
+            time_val = self._parse_time_value(err_line, err_col)
+            # Check for offset (Z/z/+/-)
+            if not self._at_end() and self._peek() in 'Zz':
+                tz = timezone.utc
+                self._advance()
+                return datetime.combine(date_val, time_val, tzinfo=tz)
+            elif not self._at_end() and self._peek() in '+-':
+                tz = self._parse_offset_value(err_line, err_col)
+                return datetime.combine(date_val, time_val, tzinfo=tz)
+            else:
+                # Local datetime (no offset)
+                return datetime.combine(date_val, time_val)
+
+        elif ch == ' ':
+            self._advance()
+            # Space could separate date from time, or just be a terminator
+            if self._pos_is_digit(self.pos):
+                time_val = self._parse_time_value(err_line, err_col, require_seconds=True)
+                # Check for offset
+                if not self._at_end() and self._peek() in 'Zz':
+                    tz = timezone.utc
+                    self._advance()
+                    return datetime.combine(date_val, time_val, tzinfo=tz)
+                elif not self._at_end() and self._peek() in '+-':
+                    tz = self._parse_offset_value(err_line, err_col)
+                    return datetime.combine(date_val, time_val, tzinfo=tz)
+                else:
+                    return datetime.combine(date_val, time_val)
+            else:
+                # Space followed by non-digit: just a local date
+                return date_val
+        else:
+            # Not a date-time separator: just a local date
+            return date_val
+
+    def _parse_local_date(self, err_line: int, err_col: int) -> date:
+        """Parse YYYY-MM-DD from current position (R1 at err_line/err_col)."""
+        # Read 4-digit year
+        year_s = self._read_fixed_digits(4, err_line, err_col)
+        year = int(year_s)
+        if self._at_end() or self._peek() != '-':
+            self._error_at(err_line, err_col, "invalid value")
+        self._advance()  # consume '-'
+
+        # Read 2-digit month
+        month_s = self._read_fixed_digits(2, err_line, err_col)
+        month = int(month_s)
+        if month < 1 or month > 12:
+            self._error_at(err_line, err_col, "invalid value")
+        if self._at_end() or self._peek() != '-':
+            self._error_at(err_line, err_col, "invalid value")
+        self._advance()  # consume '-'
+
+        # Read 2-digit day
+        day_s = self._read_fixed_digits(2, err_line, err_col)
+        day = int(day_s)
+
+        # Validate day against month/year
+        is_leap = (year % 4 == 0 and year % 100 != 0) or (year % 400 == 0)
+        max_day = {
+            1: 31, 2: 29 if is_leap else 28, 3: 31, 4: 30,
+            5: 31, 6: 30, 7: 31, 8: 31, 9: 30,
+            10: 31, 11: 30, 12: 31
+        }
+        if day < 1 or day > max_day.get(month, 28):
+            self._error_at(err_line, err_col, "invalid value")
+
+        return date(year, month, day)
+
+    def _parse_time_value(self, err_line: int, err_col: int,
+                          require_seconds: bool = True):
+        """Parse HH:MM:SS(.frac) or HH:MM (R1 at err_line/err_col)."""
+        # Hour (2 digits)
+        hour_s = self._read_fixed_digits(2, err_line, err_col)
+        hour = int(hour_s)
+        if hour < 0 or hour > 23:
+            self._error_at(err_line, err_col, "invalid value")
+        if self._at_end() or self._peek() != ':':
+            self._error_at(err_line, err_col, "invalid value")
+        self._advance()  # consume ':'
+
+        # Minute (2 digits)
+        minute_s = self._read_fixed_digits(2, err_line, err_col)
+        minute = int(minute_s)
+        if minute < 0 or minute > 59:
+            self._error_at(err_line, err_col, "invalid value")
+
+        # Second (optional, unless require_seconds)
+        second = 0
+        if not self._at_end() and self._peek() == ':':
+            self._advance()  # consume ':'
+            sec_s = self._read_fixed_digits(2, err_line, err_col)
+            second = int(sec_s)
+            if second < 0 or second > 59:
+                self._error_at(err_line, err_col, "invalid value")
+        elif require_seconds:
+            self._error_at(err_line, err_col, "invalid value")
+
+        # Fractional seconds (optional)
+        microsecond = 0
+        if not self._at_end() and self._peek() == '.':
+            self._advance()  # consume '.'
+            if self._at_end() or not self._peek().isdigit():
+                self._error_at(err_line, err_col, "invalid value")
+            frac_digits = []
+            while not self._at_end() and self._peek().isdigit():
+                frac_digits.append(self._advance())
+            frac_str = ''.join(frac_digits)
+            # Truncate to 6 digits (microseconds)
+            frac_str = frac_str[:6]
+            # Pad with zeros to 6 digits
+            frac_str = frac_str.ljust(6, '0')
+            microsecond = int(frac_str)
+
+        return time(hour, minute, second, microsecond)
+
+    def _parse_offset_value(self, err_line: int, err_col: int):
+        """Parse Z/z or ±HH:MM offset from current position."""
+        ch = self._peek()
+        if ch in 'Zz':
+            self._advance()
+            return timezone.utc
+        else:
+            # ±HH:MM
+            sign = self._advance()  # consume + or -
+            hours_s = self._read_fixed_digits(2, err_line, err_col)
+            hours = int(hours_s)
+            if hours < 0 or hours > 24:
+                self._error_at(err_line, err_col, "invalid value")
+            if self._at_end() or self._peek() != ':':
+                self._error_at(err_line, err_col, "invalid value")
+            self._advance()  # consume ':'
+            mins_s = self._read_fixed_digits(2, err_line, err_col)
+            mins = int(mins_s)
+            if mins < 0 or mins > 59:
+                self._error_at(err_line, err_col, "invalid value")
+            total_secs = hours * 3600 + mins * 60
+            if sign == '-':
+                total_secs = -total_secs
+            return timezone(_timedelta(seconds=total_secs))
 
     # ── number terminator check (R1) ─────────────────────────────────
 

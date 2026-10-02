@@ -161,37 +161,41 @@ def test_r1_error_position_double_underscore():
     assert exc.col == 5
 
 
-# ── time token detection (NotImplementedError until datetimes area) ──
+# ── time token handling (datetimes area now implemented) ──────────────
 
-def test_time_token_12_32_00_raises_not_implemented():
-    """a = 12:32:00 must raise NotImplementedError — time syntax is not
-    yet implemented (belongs to the datetimes area)."""
-    with pytest.raises(NotImplementedError):
-        tomlette.loads("a = 12:32:00")
+from datetime import time
 
 
-def test_time_token_07_32_00_raises_not_implemented():
-    """a = 07:32:00 must raise NotImplementedError — time syntax is not
-    yet implemented (belongs to the datetimes area)."""
-    with pytest.raises(NotImplementedError):
-        tomlette.loads("a = 07:32:00")
+def test_time_token_12_32_00_parses():
+    """a = 12:32:00 is a valid local time."""
+    result = tomlette.loads("a = 12:32:00")
+    assert result["a"] == time(12, 32, 0)
 
 
-def test_time_token_1_32_00_raises_not_implemented():
-    """a = 1:32:00 must raise NotImplementedError — time-like token."""
-    with pytest.raises(NotImplementedError):
+def test_time_token_07_32_00_parses():
+    """a = 07:32:00 is a valid local time (leading zero OK for time)."""
+    result = tomlette.loads("a = 07:32:00")
+    assert result["a"] == time(7, 32, 0)
+
+
+def test_time_token_1_32_00_raises_decode_error():
+    """a = 1:32:00 must raise TOMLDecodeError — single-digit hour."""
+    from tomlette import TOMLDecodeError
+    with pytest.raises(TOMLDecodeError):
         tomlette.loads("a = 1:32:00")
 
 
-def test_time_token_0_32_00_raises_not_implemented():
-    """a = 0:32:00 must raise NotImplementedError — time-like token."""
-    with pytest.raises(NotImplementedError):
+def test_time_token_0_32_00_raises_decode_error():
+    """a = 0:32:00 must raise TOMLDecodeError — single-digit hour."""
+    from tomlette import TOMLDecodeError
+    with pytest.raises(TOMLDecodeError):
         tomlette.loads("a = 0:32:00")
 
 
-def test_time_token_0_32_raises_not_implemented():
-    """a = 0:32 must raise NotImplementedError — time-like token."""
-    with pytest.raises(NotImplementedError):
+def test_time_token_0_32_raises_decode_error():
+    """a = 0:32 must raise TOMLDecodeError — single-digit hour, no seconds."""
+    from tomlette import TOMLDecodeError
+    with pytest.raises(TOMLDecodeError):
         tomlette.loads("a = 0:32")
 
 
