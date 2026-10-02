@@ -88,7 +88,7 @@ Core parser module, organised as:
    | inf / -inf / nan | `i`, `n` | **implemented** |
    | Strings (basic, literal, multi-line) | `"`, `'` | NotImplementedError |
    | Numbers (int, float, hex, oct, bin) | `0-9`, `+`, `-` | **implemented** |
-   | Arrays | `[` | NotImplementedError |
+   | Arrays | `[` | **implemented** |
    | Inline tables | `{` | NotImplementedError |
    | Anything else | — | `TOMLDecodeError("invalid value")` |
 
