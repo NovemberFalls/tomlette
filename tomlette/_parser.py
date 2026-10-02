@@ -132,6 +132,30 @@ class _Parser:
             else:
                 break
 
+    def _skip_ws_newlines_comments(self) -> None:
+        """Skip whitespace, newlines, and comments in a loop.
+
+        Stops on bare CR, any other non-whitespace character that is not
+        a comment starter, or end-of-input.
+        """
+        while not self._at_end():
+            ch = self._peek()
+            if ch in " \t":
+                self._advance()
+            elif ch == "\r":
+                if self._peek(1) == "\n":
+                    self._advance()  # CRLF (consumes both chars)
+                else:
+                    break  # bare CR – stop
+            elif ch == "\n":
+                self._advance()
+            elif ch == "#":
+                self._skip_comment()
+                # _skip_comment stops at the newline without consuming it;
+                # the loop continues to handle newlines/comments after it
+            else:
+                break
+
     def _skip_comment(self) -> None:
         """Skip from '#' to end of line (does NOT consume the line-ending).
 
@@ -1547,6 +1571,91 @@ class _Parser:
             return self.text[pos].isdigit()
         return False
 
+    # ── arrays (IMPLEMENTED) ───────────────────────────────────────────
+
+    def _parse_array(self):
+        """Parse a TOML array value ``[ ... ]`` → Python ``list``.
+
+        Handles whitespace, newlines, comments between elements and
+        around commas.  One optional trailing comma is permitted.
+        Raises ``TOMLDecodeError`` for leading / double commas,
+        missing separators, missing closing bracket, and junk after
+        the closing bracket (the last is handled by the caller).
+        Raises ``NotImplementedError`` for inline tables (``{``).
+        """
+        assert self._peek() == "["
+        self._advance()  # consume '['
+        arr: list = []
+
+        while True:
+            self._skip_ws_newlines_comments()
+
+            if self._at_end():
+                self._error("missing closing bracket for array")
+
+            ch = self._peek()
+
+            # Closing bracket → end of array
+            if ch == "]":
+                self._advance()  # consume ']'
+                break
+
+            # Comma without preceding value → leading or double comma
+            if ch == ",":
+                self._error("comma without preceding value")
+
+            # Inline tables are not yet implemented (later area)
+            if ch == "{":
+                raise NotImplementedError(
+                    "inline tables not yet implemented"
+                )
+
+            # Parse the value element
+            val = self._parse_value()
+            arr.append(val)
+
+            # After value: skip whitespace/newlines/comments
+            self._skip_ws_newlines_comments()
+
+            if self._at_end():
+                self._error("missing closing bracket for array")
+
+            ch = self._peek()
+
+            if ch == ",":
+                # Consume comma and continue to next element
+                self._advance()
+                self._skip_ws_newlines_comments()
+
+                if self._at_end():
+                    self._error("missing closing bracket for array")
+
+                ch = self._peek()
+
+                if ch == "]":
+                    # Trailing comma: consume ']' and break
+                    self._advance()
+                    break
+
+                if ch == ",":
+                    # Double comma
+                    self._error("comma without preceding value")
+
+                # Otherwise: continue loop to parse next element
+                continue
+
+            elif ch == "]":
+                self._advance()
+                break
+
+            else:
+                # Not a comma or closing bracket after value
+                self._error(
+                    "missing separator between array elements"
+                )
+
+        return arr
+
     # -- value dispatcher --
     # One clearly marked hook per value kind.  Areas are implemented
     # incrementally; each hook raises NotImplementedError until the
@@ -1610,9 +1719,9 @@ class _Parser:
         if ch in "0123456789+-":
             return self._parse_number()
 
-        # ── arrays (NOT YET IMPLEMENTED) ─────────────────────────────
+        # ── arrays (IMPLEMENTED) ─────────────────────────────────────
         if ch == "[":
-            raise NotImplementedError("arrays not yet implemented")
+            return self._parse_array()
 
         # ── inline tables (NOT YET IMPLEMENTED) ──────────────────────
         if ch == "{":
