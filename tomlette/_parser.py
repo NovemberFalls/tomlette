@@ -54,6 +54,15 @@ def _index_to_line_col(text: str, idx: int) -> tuple[int, int]:
     return line, col
 
 
+class _FrozenDict(dict):
+    """A dict representing an inline table (frozen by construction).
+
+    Supports the ``_frozen`` attribute so that intermediate tables built
+    via dotted keys inside inline tables can be checked for immutability.
+    """
+    _frozen: bool = True
+
+
 class _Parser:
     """Cursor-based recursive-descent parser for a decoded TOML string."""
 
@@ -364,6 +373,12 @@ class _Parser:
                 current[key_part] = {}
             elif not isinstance(current[key_part], dict):
                 self._error("cannot create sub-table because parent is not a table")
+            elif getattr(current[key_part], "_frozen", False):
+                self._error("cannot reopen inline table with table header")
+            else:
+                intermediate_path = ".".join(key_parts[: i + 1])
+                if self._get_table_owner(intermediate_path) == "inline":
+                    self._error("cannot reopen inline table with table header")
             # Record implicit ownership for intermediate tables using FULL path
             # from root (table headers always build from root, not from
             # _current_target).
@@ -381,6 +396,11 @@ class _Parser:
         final_path = ".".join(key_parts)
         if final_key in current:
             existing_owner = self._get_table_owner(final_path)
+            # Inline tables are frozen — cannot be re-opened as a regular table.
+            if existing_owner == "inline":
+                self._error(
+                    "cannot reopen inline table with table header"
+                )
             if existing_owner is not None and existing_owner != "implicit":
                 raise TOMLDecodeError(
                     "duplicate key in table header",
@@ -446,7 +466,8 @@ class _Parser:
         if self._at_end():
             self._error("missing value")
 
-        value = self._parse_value()
+        full_path = self._full_path([first_key])
+        value = self._parse_value(full_path)
 
         # Duplicate-key check
         if first_key in current_target:
@@ -511,7 +532,8 @@ class _Parser:
         if self._at_end():
             self._error("missing value")
 
-        value = self._parse_value()
+        full_path = self._full_path([key])
+        value = self._parse_value(full_path)
 
         # Duplicate-key check (CONTRACT §3: never silently accept; R4).
         if key in current_target:
@@ -581,19 +603,29 @@ class _Parser:
         if self._at_end():
             self._error("missing value")
 
-        value = self._parse_value()
+        inline_path = self._full_path(key_parts)
+        value = self._parse_value(inline_path)
 
         # Build nested structure, tracking ownership.
         current = target
         for i, part in enumerate(key_parts[:-1]):
+            full_path = self._full_path(key_parts[: i + 1])
+            # Reject extension of inline-frozen tables
             if part not in current:
                 current[part] = {}
             elif not isinstance(current[part], dict):
                 self._error(
                     "cannot create sub-table because parent is not a table"
                 )
+            elif getattr(current[part], "_frozen", False):
+                self._error(
+                    "cannot extend inline table with dotted key"
+                )
+            elif self._get_table_owner(full_path) == "inline":
+                self._error(
+                    "cannot extend inline table with dotted key"
+                )
             # Record dotted ownership for intermediate tables using FULL path
-            full_path = self._full_path(key_parts[: i + 1])
             if self._get_table_owner(full_path) is None:
                 self._set_table_owner(full_path, "dotted")
             current = current[part]
@@ -1905,7 +1937,7 @@ class _Parser:
             else:
                 break
 
-    def _parse_inline_table(self) -> dict:
+    def _parse_inline_table(self, path_prefix: str | None = None) -> dict:
         """Parse an inline table value ``{ key = value, ... }`` -> Python ``dict``.
 
         Per TOML 1.0.0:
@@ -1919,9 +1951,15 @@ class _Parser:
         * Values may be any TOML value type, including nested inline
           tables and arrays of inline tables.
         * Duplicate keys inside one inline table raise ``TOMLDecodeError``.
+
+        *path_prefix* is the full dotted path from root to this inline table.
+        When given, the table and all sub-tables built via dotted keys inside
+        it are marked as frozen (creation kind ``"inline"``) so that the
+        redefinition area can reject any attempt to add keys or sub-tables to
+        them from outside.
         """
         # ``{`` already consumed by caller
-        result: dict = {}
+        result: _FrozenDict = _FrozenDict()
 
         self._advance()  # consume '{'
 
@@ -1933,6 +1971,8 @@ class _Parser:
         # Empty inline table: ``}``
         if self._peek() == "}":
             self._advance()  # consume '}'
+            if path_prefix is not None:
+                self._set_table_owner(path_prefix, "inline")
             return result
 
         # Parse key-value pairs
@@ -1947,6 +1987,8 @@ class _Parser:
             # Closing brace -> end of inline table
             if ch == "}":
                 self._advance()
+                if path_prefix is not None:
+                    self._set_table_owner(path_prefix, "inline")
                 return result
 
             # Comma without preceding value -> leading or double comma
@@ -1993,10 +2035,14 @@ class _Parser:
                 current = result
                 for i, part in enumerate(key_parts[:-1]):
                     if part not in current:
-                        current[part] = {}
+                        current[part] = {}  # Intermediate tables are NOT frozen
                     elif not isinstance(current[part], dict):
                         self._error(
                             "cannot create sub-table because parent is not a table"
+                        )
+                    elif getattr(current[part], "_frozen", False):
+                        self._error(
+                            "cannot extend inline table with dotted key"
                         )
                     current = current[part]
 
@@ -2004,6 +2050,11 @@ class _Parser:
                 if final_key in current:
                     raise TOMLDecodeError("duplicate key", key_line, key_col)
                 current[final_key] = value
+                # If the final value is a nested inline table, mark it inline
+                if isinstance(value, dict) and path_prefix is not None:
+                    self._set_table_owner(
+                        f"{path_prefix}.{'.'.join(key_parts)}", "inline"
+                    )
 
             else:
                 # Simple (non-dotted) key
@@ -2014,7 +2065,8 @@ class _Parser:
                 if self._at_end():
                     self._error("missing value in inline table")
 
-                value = self._parse_value()
+                nested_path = f"{path_prefix}.{first_key}" if path_prefix else None
+                value = self._parse_value(nested_path)
 
                 # Duplicate key check
                 if first_key in result:
@@ -2048,6 +2100,8 @@ class _Parser:
 
             elif ch == "}":
                 self._advance()
+                if path_prefix is not None:
+                    self._set_table_owner(path_prefix, "inline")
                 return result
 
             else:
@@ -2154,10 +2208,14 @@ class _Parser:
     # incrementally; each hook raises NotImplementedError until the
     # corresponding area is ready.
 
-    def _parse_value(self):
+    def _parse_value(self, inline_path: str | None = None):
         """Dispatch to the appropriate value parser.
 
         Returns the parsed Python value.
+
+        *inline_path* — if the value being parsed is an inline table and the
+        caller knows its full dotted path from root, pass it so the inline
+        table can be marked frozen.
         """
         if self._at_end():
             self._error("expected value")
@@ -2216,9 +2274,9 @@ class _Parser:
         if ch == "[":
             return self._parse_array()
 
-        # ── inline tables (NOT YET IMPLEMENTED) ──────────────────────
+        # ── inline tables ────────────────────────────────────────────
         if ch == "{":
-            return self._parse_inline_table()
+            return self._parse_inline_table(inline_path)
 
         # ── unrecognized character (definitely invalid) ──────────────
         self._error("invalid value")
