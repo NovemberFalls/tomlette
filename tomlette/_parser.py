@@ -948,20 +948,14 @@ class _Parser:
         int_part = self._validate_and_strip_underscores(raw_int, "decimal integer",
                                                         err_line, err_col)
 
-        # Check what comes after
-        if self._at_end() or self._peek() in " \t":
+        # Valid terminators for an unsigned decimal integer:
+        # end of input, whitespace, comment start (#), CR, LF, comma, brackets
+        terminator = self._peek() if not self._at_end() else ""
+        if self._at_end() or terminator in " \t\n\r#,]}\r":
             # Could be a valid int or date-like (e.g. 1979-05-27)
             if self._looks_like_date(self.pos):
                 raise NotImplementedError("date-time not yet implemented")
             # Time pattern: 12:32:00 (digits followed by : and digit)
-            if self._looks_like_time(self.pos):
-                raise NotImplementedError("date-time not yet implemented")
-            return int(int_part)
-
-        if self._peek() == "\n":
-            if self._looks_like_date(self.pos):
-                raise NotImplementedError("date-time not yet implemented")
-            # Time pattern
             if self._looks_like_time(self.pos):
                 raise NotImplementedError("date-time not yet implemented")
             return int(int_part)

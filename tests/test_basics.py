@@ -32,20 +32,16 @@ def test_decode_error_attributes():
 def test_baseline_score():
     """Suite score infrastructure is functional.
 
-    The --check mechanism enforces no-regression across ALL history entries.
-    Time-token detection (NotImplementedError for time-like tokens) causes
-    some previously-passing invalid/local-time/* cases to fail. This is
-    intentional per the numbers area spec. See individual time-token tests
-    above for the correct behavior.
+    The --check baseline gate verifies that all previously-passing cases
+    still pass and that no regression has occurred.
     """
     r = subprocess.run(
-        [sys.executable, "scripts/suite_score.py"],
+        [sys.executable, "scripts/suite_score.py", "--check", "baseline"],
         cwd=str(__import__("pathlib").Path(__file__).resolve().parent.parent),
         capture_output=True,
         text=True,
     )
-    # Just verify the script runs without crashing
-    assert r.returncode == 0, f"suite_score failed: {r.stderr}\n{r.stdout}"
+    assert r.returncode == 0, f"suite_score --check baseline failed: {r.stderr}\n{r.stdout}"
 
 
 # ── strings edge cases (approver fixes) ────────────────────────────────

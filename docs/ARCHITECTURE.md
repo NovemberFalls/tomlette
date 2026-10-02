@@ -65,11 +65,10 @@ Core parser module, organised as:
    | `_parse_unicode_escape(n)` | resolve `\uXXXX` or `\UXXXXXXXX` with validation |
    | `_parse_value()` | **value dispatcher** — one clearly marked hook per value kind |
 
-   Error helper:
    Error helpers:
 
-   - `_error(msg)` � raises `TOMLDecodeError(msg, self._line, self._col)` at current position
-   - `_error_at(line, col, msg)` � raises `TOMLDecodeError(msg, line, col)` at a specific position (used for R1 compliance in number parsing)
+   - `_error(msg)` raises `TOMLDecodeError(msg, self._line, self._col)` at current position
+   - `_error_at(line, col, msg)` raises `TOMLDecodeError(msg, line, col)` at a specific position (used for R1 compliance in number parsing)
 
    | Value kind | First character(s) | Hook status |
    |------------|-------------------|-------------|

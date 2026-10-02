@@ -495,8 +495,8 @@
   },
   {
     "label": "numbers",
-    "timestamp": "2026-10-02T14:37:33.195212+00:00",
-    "passed": 359,
+    "timestamp": "2026-10-02T14:55:34.978761+00:00",
+    "passed": 360,
     "total": 693,
     "areas": {
       "lexer": {
@@ -540,11 +540,12 @@
         "total": 62
       },
       "error-positions": {
-        "passed": 7,
+        "passed": 8,
         "total": 14
       }
     },
     "passing": [
+      "error-positions/crlf-lines",
       "error-positions/duplicate-key",
       "error-positions/junk-after-value",
       "error-positions/leading-zero",
