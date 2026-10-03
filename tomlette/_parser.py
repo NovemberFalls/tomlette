@@ -986,6 +986,10 @@ class _Parser:
         Returns the resolved escape string.
         """
         assert self._peek() == '\\'
+        # Save position for R2 error reporting (the offending char is '\').
+        save_pos = self.pos
+        save_line = self._line
+        save_col = self._col
         self._advance()  # consume backslash
         if self._at_end():
             self._error("unexpected end of input after backslash")
@@ -1004,7 +1008,11 @@ class _Parser:
         if code == 'U':
             return self._parse_unicode_escape(8)
 
-        # Any other escape is an error in TOML 1.0.0
+        # Any other escape is an error in TOML 1.0.0 — restore position
+        # so the error points at the backslash (R2: the offending char).
+        self.pos = save_pos
+        self._line = save_line
+        self._col = save_col
         self._error(f"unknown escape: \\{code}")
 
     def _parse_unicode_escape(self, length: int) -> str:
