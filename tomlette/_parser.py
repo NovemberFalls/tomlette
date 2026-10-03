@@ -446,7 +446,10 @@ class _Parser:
                 self._set_table_owner(final_path, "header")
             # Allow implicit super-table: reuse the existing dict
             if not isinstance(current[final_key], dict):
-                self._error("cannot create sub-table because parent is not a table")
+                raise TOMLDecodeError(
+                    "cannot create sub-table because parent is not a table",
+                    first_key_line, first_key_col,
+                )
             # Reuse existing dict (don't overwrite with {})
         else:
             current[final_key] = {}
