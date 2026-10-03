@@ -516,8 +516,10 @@ class _Parser:
                     self._advance()  # second ]
                     break
                 else:
-                    # Single ] — this is an error; the closing delimiter
-                    # must be ]] without whitespace between the brackets.
+                    # Single ] — error; the closing ]] is expected.
+                    # Advance past the first ']' so the error position
+                    # points where the second ']' was not found (R3).
+                    self._advance()  # past first ']'
                     self._error("missing second ']' in array of tables header")
 
             if self._peek() == ".":
@@ -618,7 +620,7 @@ class _Parser:
                 # For now, let the redefinition area catch it.
                 raise TOMLDecodeError(
                     f"expected array of tables at '{final_key}', "
-                    f"got {type(existing).__name__}",
+                    f"got existing value",
                     first_key_line, first_key_col,
                 )
             # Append a new empty dict to the existing array
@@ -2270,14 +2272,14 @@ class _Parser:
                         if part not in current:
                             current[part] = {}  # Intermediate tables are NOT frozen
                         elif not isinstance(current[part], dict):
-                            raise TOMLDecodeError(
-                                "cannot create sub-table because parent is not a table",
+                            self._error_at(
                                 key_line, key_col,
+                                "cannot create sub-table because parent is not a table",
                             )
                         elif getattr(current[part], "_frozen", False):
-                            raise TOMLDecodeError(
-                                "cannot extend inline table with dotted key",
+                            self._error_at(
                                 key_line, key_col,
+                                "cannot extend inline table with dotted key",
                             )
                         current = current[part]
     

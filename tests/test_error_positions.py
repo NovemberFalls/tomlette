@@ -246,6 +246,39 @@ def test_error_on_last_line_no_trailing_newline():
     assert exc.col == 5
 
 
+# ── R3: half-closed array-of-tables header ──────────────────────────
+
+def test_r3_half_closed_aot_newline():
+    """'[[a]\\n' → error at (1, 5): the newline on line 1 is where the
+    second ']' was not found (R3)."""
+    exc = _capture("[[a]\n")
+    assert exc.line == 1
+    assert exc.col == 5
+
+
+def test_r3_half_closed_aot_eof():
+    """'[[a]' at EOF → error at (1, 5): just past the last character (R3)."""
+    exc = _capture("[[a]")
+    assert exc.line == 1
+    assert exc.col == 5
+
+
+def test_r3_half_closed_aot_unexpected_char():
+    """'[[a]x]' → error at (1, 5): the 'x' is where the second ']' was
+    not found (R3)."""
+    exc = _capture("[[a]x]")
+    assert exc.line == 1
+    assert exc.col == 5
+
+
+def test_r3_half_closed_aot_space():
+    """'[[a] ]' → error at (1, 5): the space is where the second ']' was
+    not found (R3)."""
+    exc = _capture("[[a] ]")
+    assert exc.line == 1
+    assert exc.col == 5
+
+
 # ── R4: inline-table dotted-key redefinition ─────────────────────────
 
 def test_r4_inline_table_duplicate_dotted_key():
