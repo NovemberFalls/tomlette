@@ -1,0 +1,8 @@
+{
+  "deep_array": "TDE line=1 col=103 msg=array nesting depth exceeds maximum (line 1, colum",
+  "deep_inline": "TDE line=1 col=303 msg=inline table nesting depth exceeds maximum (line 1",
+  "huge_int": "TDE line=1 col=3 msg=too many digits in integer (line 1, column 3)",
+  "unterm_string": "TDE line=1 col=4 msg=missing closing quote for string (line 1, column 4",
+  "unterm_array": "TDE line=1 col=4 msg=missing closing bracket for array (line 1, column ",
+  "empty": "PASS"
+}

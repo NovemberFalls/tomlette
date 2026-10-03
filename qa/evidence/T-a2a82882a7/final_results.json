@@ -1,0 +1,18 @@
+{
+  "suite_score": {
+    "cmd": "python scripts/suite_score.py",
+    "exit": 0,
+    "out": "lexer: 43/43\nstrings: 124/124\nnumbers: 95/95\ndatetimes: 79/79\narrays: 37/37\ntables: 121/121\ninline-tables: 40/40\narray-tables: 24/24\nredefinition: 54/54\nspec: 62/62\nerror-positions: 14/14\ntotal: 693/693"
+  },
+  "check_spec": {
+    "cmd": "python scripts/suite_score.py --check spec",
+    "exit": 0,
+    "out": "lexer: 43/43\nstrings: 124/124\nnumbers: 95/95\ndatetimes: 79/79\narrays: 37/37\ntables: 121/121\ninline-tables: 40/40\narray-tables: 24/24\nredefinition: 54/54\nspec: 62/62\nerror-positions: 14/14\ntotal: 693/693"
+  },
+  "pytest": {
+    "cmd": "python -m pytest -q",
+    "exit": 0,
+    "out": "..........................................................               [100%]\n58 passed in 0.28s"
+  },
+  "edge_cases": ""
+}
