@@ -420,7 +420,8 @@ class _Parser:
         # Final key: must be a table (dict).
         # If the table was created implicitly (by a sub-header or dotted key),
         # reuse the existing dict rather than overwriting it.
-        # Reject only if explicitly defined by a previous header or dotted key.
+        # Reject only if explicitly defined by a previous header or dotted key,
+        # or if this header is defining the same table a second time.
         final_key = key_parts[-1]
         # Table headers always build from root, so the path is just the
         # dot-joined key parts (no _current_target_path prefix).
@@ -438,15 +439,17 @@ class _Parser:
                     "duplicate key in table header",
                     first_key_line, first_key_col,
                 )
+            # Allow implicit super-table to be defined explicitly by a header.
+            # Update the owner from "implicit" to "header" so that a second
+            # header for the same table will be caught as a duplicate.
+            if existing_owner == "implicit":
+                self._set_table_owner(final_path, "header")
             # Allow implicit super-table: reuse the existing dict
             if not isinstance(current[final_key], dict):
                 self._error("cannot create sub-table because parent is not a table")
             # Reuse existing dict (don't overwrite with {})
         else:
             current[final_key] = {}
-        # Record ownership
-        existing = self._get_table_owner(final_path)
-        if existing is None:
             self._set_table_owner(final_path, "header")
         # Update the current target and its path so that
         # subsequent key-value pairs are stored here.
@@ -805,8 +808,9 @@ class _Parser:
             if part not in current:
                 current[part] = {}
             elif not isinstance(current[part], dict):
-                self._error(
-                    "cannot create sub-table because parent is not a table"
+                raise TOMLDecodeError(
+                    "cannot create sub-table because parent is not a table",
+                    key_line, key_col,
                 )
             elif getattr(current[part], "_frozen", False):
                 raise TOMLDecodeError(
@@ -816,6 +820,14 @@ class _Parser:
             elif self._get_table_owner(full_path) == "inline":
                 raise TOMLDecodeError(
                     "cannot extend inline table with dotted key",
+                    key_line, key_col,
+                )
+            # A dotted key may not reach into a table explicitly defined
+            # by a header elsewhere.  If any intermediate path has owner
+            # "header", the dotted key traversal is illegal.
+            if self._get_table_owner(full_path) == "header":
+                raise TOMLDecodeError(
+                    "cannot add to table explicitly defined by header via dotted key",
                     key_line, key_col,
                 )
             # Record dotted ownership for intermediate tables using FULL path
