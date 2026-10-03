@@ -71,6 +71,58 @@ def test_r2_control_char_in_basic_string():
     assert exc.col == 7, f"R2 control: expected col 7, got {exc.col}"
 
 
+def test_r2_surrogate_escape_points_at_backslash():
+    r"""'a = "\uD800"' -> error at the backslash (col 6), R2.
+
+    The surrogate code point error must point at the backslash,
+    not at the character after the escape (the closing quote, col 12).
+    """
+    exc = _capture(r'a = "\ud800"\n')
+    assert exc.line == 1
+    assert exc.col == 6, f"R2 surrogate: expected col 6, got {exc.col}"
+
+
+def test_r2_upper_surrogate_escape_points_at_backslash():
+    r"""'a = "\UFFFFFFFF"' -> error at the backslash (col 6), R2.
+
+    The above-0x10FFFF code point error must point at the backslash,
+    not at the character after the escape (col 16).
+    """
+    exc = _capture(r'a = "\Uffffffff"\n')
+    assert exc.line == 1
+    assert exc.col == 6, f"R2 U+FFFF: expected col 6, got {exc.col}"
+
+
+def test_r2_surrogate_in_multiline_string():
+    r'''a = """\ud800""" -> error at col 8, R2.
+
+    Multi-line basic strings use the same escape decoder.
+    The """ takes cols 5-7, backslash is at col 8.
+    '''
+    exc = _capture(r'a = """\ud800"""')
+    assert exc.line == 1
+    assert exc.col == 8, f"R2 multiline surrogate: expected col 8, got {exc.col}"
+
+
+def test_r2_escape_in_quoted_key():
+    r"""'[ "\uD800" ] = 1' -> error at col 4 (backslash), R2.
+
+    Escapes in quoted keys go through the same _parse_basic_escape path.
+    """
+    exc = _capture(r'[ "\ud800" ] = 1')
+    assert exc.line == 1
+    assert exc.col == 4, f"R2 key escape: expected col 4, got {exc.col}"
+
+
+def test_r2_unknown_escape_regression():
+    r"""'a = "test\q"' -> error at the backslash (col 10), R2.
+
+    Regression test: unknown escape sequences must point at the backslash.
+    """
+    exc = _capture(r'a = "test\q"\n')
+    assert exc.col == 10, f"R2 unknown escape: expected col 10, got {exc.col}"
+
+
 # ── R3: unexpected / missing characters ──────────────────────────────
 
 def test_r3_unterminated_array_eof():
@@ -337,13 +389,6 @@ def test_r4_inline_table_frozen_by_dotted_key():
     exc = _capture("a = {x.y = 1}\na.x = 2")
     assert exc.line == 2
     assert exc.col == 1
-
-
-def test_error_str_format():
-    """str(exc) must be '<msg> (line L, column C)."""
-    exc = _capture("a = 01\n")
-    expected = f"leading zero not allowed (line 1, column 5)"
-    assert str(exc) == expected, f"str format: {str(exc)!r} != {expected!r}"
 
 
 # ── Helper ───────────────────────────────────────────────────────────

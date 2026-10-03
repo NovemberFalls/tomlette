@@ -220,15 +220,11 @@ class _Parser:
                 if self._peek(1) == "\n":
                     break
                 # Bare CR inside comment content is an error
-                raise TOMLDecodeError(
-                    "control character not allowed in comment", self._line, self._col
-                )
+                self._error("control character not allowed in comment")
             cp = ord(ch)
             # Control characters forbidden except tab (U+0009)
             if cp <= 0x08 or (0x0B <= cp <= 0x0C) or (0x0E <= cp <= 0x1F) or cp == 0x7F:
-                raise TOMLDecodeError(
-                    "control character not allowed in comment", self._line, self._col
-                )
+                self._error("control character not allowed in comment")
             self._advance()
 
     # -- top-level parse --
@@ -390,15 +386,9 @@ class _Parser:
             elif isinstance(current[key_part], dict):
                 # Normal dict case — check for frozen inline tables
                 if getattr(current[key_part], "_frozen", False):
-                    raise TOMLDecodeError(
-                        "cannot reopen inline table with table header",
-                        first_key_line, first_key_col,
-                    )
+                    self._error_at(first_key_line, first_key_col, "cannot reopen inline table with table header")
                 if self._get_table_owner(intermediate_path) == "inline":
-                    raise TOMLDecodeError(
-                        "cannot reopen inline table with table header",
-                        first_key_line, first_key_col,
-                    )
+                    self._error_at(first_key_line, first_key_col, "cannot reopen inline table with table header")
                 # Record implicit ownership for intermediate tables
                 if self._get_table_owner(intermediate_path) is None:
                     self._set_table_owner(intermediate_path, "implicit")
@@ -406,25 +396,16 @@ class _Parser:
             elif isinstance(current[key_part], list):
                 # Array-of-tables: resolve against the last element.
                 if not current[key_part]:
-                    raise TOMLDecodeError(
-                        "cannot create sub-table through empty array of tables",
-                        first_key_line, first_key_col,
-                    )
+                    self._error_at(first_key_line, first_key_col, "cannot create sub-table through empty array of tables")
                 owner = self._get_table_owner(intermediate_path)
                 if owner != "array-table":
-                    raise TOMLDecodeError(
-                        "cannot create sub-table because parent is not a table",
-                        first_key_line, first_key_col,
-                    )
+                    self._error_at(first_key_line, first_key_col, "cannot create sub-table because parent is not a table")
                 # Use the last element of the array as the base for
                 # remaining key parts. Do NOT also walk into
                 # current[key_part] — we've already entered the element.
                 current = current[key_part][-1]
             else:
-                raise TOMLDecodeError(
-                    "cannot create sub-table because parent is not a table",
-                    first_key_line, first_key_col,
-                )
+                self._error_at(first_key_line, first_key_col, "cannot create sub-table because parent is not a table")
 
         # Final key: must be a table (dict).
         # If the table was created implicitly (by a sub-header or dotted key),
@@ -439,15 +420,9 @@ class _Parser:
             existing_owner = self._get_table_owner(final_path)
             # Inline tables are frozen — cannot be re-opened as a regular table.
             if existing_owner == "inline":
-                raise TOMLDecodeError(
-                    "cannot reopen inline table with table header",
-                    first_key_line, first_key_col,
-                )
+                self._error_at(first_key_line, first_key_col, "cannot reopen inline table with table header")
             if existing_owner is not None and existing_owner != "implicit":
-                raise TOMLDecodeError(
-                    "duplicate key in table header",
-                    first_key_line, first_key_col,
-                )
+                self._error_at(first_key_line, first_key_col, "duplicate key in table header")
             # Allow implicit super-table to be defined explicitly by a header.
             # Update the owner from "implicit" to "header" so that a second
             # header for the same table will be caught as a duplicate.
@@ -455,10 +430,7 @@ class _Parser:
                 self._set_table_owner(final_path, "header")
             # Allow implicit super-table: reuse the existing dict
             if not isinstance(current[final_key], dict):
-                raise TOMLDecodeError(
-                    "cannot create sub-table because parent is not a table",
-                    first_key_line, first_key_col,
-                )
+                self._error_at(first_key_line, first_key_col, "cannot create sub-table because parent is not a table")
             # Reuse existing dict (don't overwrite with {})
         else:
             current[final_key] = {}
@@ -569,36 +541,24 @@ class _Parser:
                 # with a sub-table header that doesn't continue the array).
                 owner = self._get_table_owner(full_path)
                 if owner == "array-table":
-                    raise TOMLDecodeError(
-                        f"cannot create sub-table through array of tables: "
-                        f"{full_path}",
-                        first_key_line, first_key_col,
-                    )
+                    self._error_at(first_key_line, first_key_col,
+                                   f"cannot create sub-table through array of tables: {full_path}")
                 # Otherwise it's a plain table — OK, continue walking
                 current = current[key_part]
             elif isinstance(current[key_part], list):
                 # Array-of-tables: resolve against the last element.
                 if not current[key_part]:
-                    raise TOMLDecodeError(
-                        "cannot create sub-table through empty array of tables",
-                        first_key_line, first_key_col,
-                    )
+                    self._error_at(first_key_line, first_key_col, "cannot create sub-table through empty array of tables")
                 owner = self._get_table_owner(full_path)
                 if owner != "array-table":
-                    raise TOMLDecodeError(
-                        "cannot create sub-table because parent is not a table",
-                        first_key_line, first_key_col,
-                    )
+                    self._error_at(first_key_line, first_key_col, "cannot create sub-table because parent is not a table")
                 # Use the last element of the array as the base for
                 # remaining key parts. Do NOT also walk into
                 # current[key_part].
                 current = current[key_part][-1]
             else:
                 # Parent is not a dict or list — error
-                raise TOMLDecodeError(
-                    "cannot create sub-table because parent is not a table",
-                    first_key_line, first_key_col,
-                )
+                self._error_at(first_key_line, first_key_col, "cannot create sub-table because parent is not a table")
 
         # The last key: get or create the array-of-tables and append.
         final_key = key_parts[-1]
@@ -618,11 +578,8 @@ class _Parser:
                 # Trying to use [[ ]] on a key that is not an array-of-tables.
                 # This is a redefinition error — handled by the next area.
                 # For now, let the redefinition area catch it.
-                raise TOMLDecodeError(
-                    f"expected array of tables at '{final_key}', "
-                    f"got existing value",
-                    first_key_line, first_key_col,
-                )
+                self._error_at(first_key_line, first_key_col,
+                               f"expected array of tables at '{final_key}', got existing value")
             # Append a new empty dict to the existing array
             existing.append({})
             # Set current target to the new last element
@@ -679,7 +636,7 @@ class _Parser:
 
         # Duplicate-key check
         if first_key in current_target:
-            raise TOMLDecodeError("duplicate key", key_line, key_col)
+            self._error_at(key_line, key_col, "duplicate key")
         current_target[first_key] = value
 
         # After value: EOL or EOF
@@ -745,7 +702,7 @@ class _Parser:
 
         # Duplicate-key check (CONTRACT §3: never silently accept; R4).
         if key in current_target:
-            raise TOMLDecodeError("duplicate key", key_line, key_col)
+            self._error_at(key_line, key_col, "duplicate key")
 
         current_target[key] = value
 
@@ -822,28 +779,16 @@ class _Parser:
             if part not in current:
                 current[part] = {}
             elif not isinstance(current[part], dict):
-                raise TOMLDecodeError(
-                    "cannot create sub-table because parent is not a table",
-                    key_line, key_col,
-                )
+                self._error_at(key_line, key_col, "cannot create sub-table because parent is not a table")
             elif getattr(current[part], "_frozen", False):
-                raise TOMLDecodeError(
-                    "cannot extend inline table with dotted key",
-                    key_line, key_col,
-                )
+                self._error_at(key_line, key_col, "cannot extend inline table with dotted key")
             elif self._get_table_owner(full_path) == "inline":
-                raise TOMLDecodeError(
-                    "cannot extend inline table with dotted key",
-                    key_line, key_col,
-                )
+                self._error_at(key_line, key_col, "cannot extend inline table with dotted key")
             # A dotted key may not reach into a table explicitly defined
             # by a header elsewhere.  If any intermediate path has owner
             # "header", the dotted key traversal is illegal.
             if self._get_table_owner(full_path) == "header":
-                raise TOMLDecodeError(
-                    "cannot add to table explicitly defined by header via dotted key",
-                    key_line, key_col,
-                )
+                self._error_at(key_line, key_col, "cannot add to table explicitly defined by header via dotted key")
             # Record dotted ownership for intermediate tables using FULL path
             if self._get_table_owner(full_path) is None:
                 self._set_table_owner(full_path, "dotted")
@@ -852,7 +797,7 @@ class _Parser:
         final_key = key_parts[-1]
         final_path = self._full_path(key_parts)
         if final_key in current:
-            raise TOMLDecodeError("duplicate key", key_line, key_col)
+            self._error_at(key_line, key_col, "duplicate key")
         current[final_key] = value
 
         # After value: skip trailing whitespace, expect EOL or EOF
@@ -1010,13 +955,52 @@ class _Parser:
         if code in self._BASIC_ESCAPES:
             return self._BASIC_ESCAPES[code]
 
-        # Hex escape \uXXXX
-        if code == 'u':
-            return self._parse_unicode_escape(4)
+        # Hex escape \uXXXX or \UXXXXXXXX
+        if code in ('u', 'U'):
+            # Record position for R2: the backslash is the offending char.
+            # We'll restore to save_pos (backslash) before raising errors.
+            hex_start = self.pos  # position of first hex digit (already consumed code)
 
-        # Long hex escape \UXXXXXXXX
-        if code == 'U':
-            return self._parse_unicode_escape(8)
+            # Parse hex digits and validate code point
+            hex_chars = ""
+            length = 4 if code == 'u' else 8
+            for _ in range(length):
+                if self._at_end():
+                    self._error("unexpected end of input in unicode escape")
+                ch = self._peek()
+                if ch in "0123456789abcdefABCDEF":
+                    hex_chars += ch
+                    self._advance()
+                else:
+                    self._error(f"invalid hex digit in unicode escape: {ch!r}")
+
+            # self.pos is now just after the last hex digit — save this
+            # so the caller can continue parsing from here.
+            hex_end = self.pos
+
+            # Restore position to the backslash for R2 surrogate/range errors
+            self.pos = save_pos
+            self._line = save_line
+            self._col = save_col
+
+            code_point = int(hex_chars, 16)
+
+            # Must be a valid Unicode scalar value (not a surrogate, not > 0x10FFFF)
+            if 0xD800 <= code_point <= 0xDFFF:
+                self._error(f"surrogate code point U+{code_point:04X} not allowed")
+            if code_point > 0x10FFFF:
+                self._error(f"code point U+{code_point:08X} above 0x10FFFF not allowed")
+
+            # Restore position so the caller (e.g. string parser) continues
+            # from just after the hex digits.
+            self.pos = hex_end
+            self._line = save_line
+            self._col = save_col
+            # Recalculate col from hex_end position
+            for _ in range(hex_end - save_pos):
+                self._col += 1
+
+            return chr(code_point)
 
         # Any other escape is an error in TOML 1.0.0 — restore position
         # so the error points at the backslash (R2: the offending char).
@@ -1024,30 +1008,6 @@ class _Parser:
         self._line = save_line
         self._col = save_col
         self._error(f"unknown escape: \\{code}")
-
-    def _parse_unicode_escape(self, length: int) -> str:
-        """Parse a \\u or \\U escape of the given length (4 or 8 hex digits)."""
-        hex_start = self.pos - 1  # position of 'u' or 'U' (already consumed)
-        hex_chars = ""
-        for _ in range(length):
-            if self._at_end():
-                self._error("unexpected end of input in unicode escape")
-            ch = self._peek()
-            if ch in "0123456789abcdefABCDEF":
-                hex_chars += ch
-                self._advance()
-            else:
-                self._error(f"invalid hex digit in unicode escape: {ch!r}")
-
-        code_point = int(hex_chars, 16)
-
-        # Must be a valid Unicode scalar value (not a surrogate, not > 0x10FFFF)
-        if 0xD800 <= code_point <= 0xDFFF:
-            self._error(f"surrogate code point U+{code_point:04X} not allowed")
-        if code_point > 0x10FFFF:
-            self._error(f"code point U+{code_point:08X} above 0x10FFFF not allowed")
-
-        return chr(code_point)
 
     def _parse_literal_string(self) -> str:
         """Parse a single-quoted literal string."""
@@ -2285,7 +2245,7 @@ class _Parser:
     
                     final_key = key_parts[-1]
                     if final_key in current:
-                        raise TOMLDecodeError("duplicate key", key_line, key_col)
+                        self._error_at(key_line, key_col, "duplicate key")
                     current[final_key] = value
                     # If the final value is a nested inline table, mark it inline
                     if isinstance(value, dict) and path_prefix is not None:
@@ -2307,7 +2267,7 @@ class _Parser:
     
                     # Duplicate key check
                     if first_key in result:
-                        raise TOMLDecodeError("duplicate key", key_line, key_col)
+                        self._error_at(key_line, key_col, "duplicate key")
                     result[first_key] = value
     
                 # After value: skip inline whitespace/comments
@@ -2481,7 +2441,7 @@ class _Parser:
             word = self.text[word_start : self.pos]
             if word == "true":
                 return True
-            raise TOMLDecodeError("expected boolean", err_line, err_col)
+            self._error_at(err_line, err_col, "expected boolean")
 
         if ch == "f":
             word_start = self.pos
@@ -2492,7 +2452,7 @@ class _Parser:
             word = self.text[word_start : self.pos]
             if word == "false":
                 return False
-            raise TOMLDecodeError("expected boolean", err_line, err_col)
+            self._error_at(err_line, err_col, "expected boolean")
 
         # ── inf / nan (IMPLEMENTED) ──────────────────────────────────
         if ch == "i":
