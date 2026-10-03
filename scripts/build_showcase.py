@@ -34,8 +34,8 @@ PLOT_LEFT, PLOT_TOP = 110, 80
 PLOT_RIGHT, PLOT_BOTTOM = 930, 520
 PLOT_W = PLOT_RIGHT - PLOT_LEFT
 PLOT_H = PLOT_BOTTOM - PLOT_TOP
-# 100 px below plot bottom for rotated labels; 20 px left margin = 950
-VIEW_W = PLOT_RIGHT + 20
+# 40 px right margin gives room for callout; 100 px below plot for rotated labels
+VIEW_W = PLOT_RIGHT + 40
 VIEW_H = PLOT_BOTTOM + 100
 
 
@@ -226,8 +226,9 @@ def build_summary(data):
         s = last["areas"][a]
         pct = s["passed"] / s["total"] * 100 if s["total"] else 0
         lines.append(f"| {a} | {s['passed']} | {s['total']} | {pct:.1f} |")
+    total_pct = last["passed"] / last["total"] * 100 if last["total"] else 0
     lines.append(
-        f"| **Total** | **{last['passed']}** | **{last['total']}** | **100.0** |"
+        f"| **Total** | **{last['passed']}** | **{last['total']}** | **{total_pct:.1f}** |"
     )
     lines.append("")
 
@@ -250,6 +251,10 @@ def build_summary(data):
 def run_history_checks(data):
     """Return list of failure messages for history checks (a) and (b)."""
     msgs: list[str] = []
+
+    if not data:
+        msgs.append("History is empty")
+        return msgs
 
     # (a) exact labels
     actual_labels = [d["label"] for d in data]
@@ -334,7 +339,7 @@ def main():
             "spec", "error-positions",
         ]
         for a in area_order:
-            if a not in summary_text:
+            if f"| {a} |" not in summary_text:
                 print(f"FAIL: SUMMARY.md missing area '{a}'", file=sys.stderr)
                 ok = False
         if "693/693" not in summary_text and "693 / 693" not in summary_text:
@@ -351,8 +356,8 @@ def main():
         SHOWCASE.mkdir(parents=True, exist_ok=True)
         svg_content = build_svg(data)
         md_content = build_summary(data)
-        SVG_PATH.write_text(svg_content, encoding="utf-8")
-        SUMMARY_PATH.write_text(md_content, encoding="utf-8")
+        SVG_PATH.write_bytes(svg_content.encode("utf-8"))
+        SUMMARY_PATH.write_bytes(md_content.encode("utf-8"))
         print(f"Wrote {SVG_PATH}")
         print(f"Wrote {SUMMARY_PATH}")
         print("Done.")
