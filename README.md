@@ -58,3 +58,7 @@ See `docs/CONTRACT.md` for the full development contract.
 ## Score
 
 Current score: **693 / 693** (all test cases pass).
+
+## Showcase
+
+See [showcase/SUMMARY.md](showcase/SUMMARY.md) for the interactive progress chart and per-area breakdown.
