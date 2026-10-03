@@ -2570,8 +2570,8 @@
   },
   {
     "label": "inline-tables",
-    "timestamp": "2026-10-02T23:02:34.282681+00:00",
-    "passed": 644,
+    "timestamp": "2026-10-03T00:18:41.980216+00:00",
+    "passed": 649,
     "total": 693,
     "areas": {
       "lexer": {
@@ -2607,11 +2607,11 @@
         "total": 24
       },
       "redefinition": {
-        "passed": 34,
+        "passed": 38,
         "total": 54
       },
       "spec": {
-        "passed": 58,
+        "passed": 59,
         "total": 62
       },
       "error-positions": {
@@ -2798,6 +2798,7 @@
       "invalid/inline-table/double-comma",
       "invalid/inline-table/duplicate-key-01",
       "invalid/inline-table/duplicate-key-02",
+      "invalid/inline-table/duplicate-key-03",
       "invalid/inline-table/duplicate-key-04",
       "invalid/inline-table/empty-01",
       "invalid/inline-table/empty-02",
@@ -2811,9 +2812,12 @@
       "invalid/inline-table/no-comma-01",
       "invalid/inline-table/no-comma-02",
       "invalid/inline-table/overwrite-01",
+      "invalid/inline-table/overwrite-02",
       "invalid/inline-table/overwrite-03",
+      "invalid/inline-table/overwrite-05",
       "invalid/inline-table/overwrite-06",
       "invalid/inline-table/overwrite-07",
+      "invalid/inline-table/overwrite-08",
       "invalid/inline-table/overwrite-09",
       "invalid/inline-table/overwrite-10",
       "invalid/inline-table/trailing-comma",
@@ -2949,6 +2953,7 @@
       "invalid/local-time/time-no-leads-02",
       "invalid/local-time/trailing-dot",
       "invalid/local-time/trailing-dotdot",
+      "invalid/spec-1.0.0/inline-table-2-0",
       "invalid/spec-1.0.0/inline-table-3-0",
       "invalid/spec-1.0.0/key-value-pair-1",
       "invalid/spec-1.0.0/keys-2",

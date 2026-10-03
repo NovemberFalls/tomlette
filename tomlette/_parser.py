@@ -374,11 +374,17 @@ class _Parser:
             elif not isinstance(current[key_part], dict):
                 self._error("cannot create sub-table because parent is not a table")
             elif getattr(current[key_part], "_frozen", False):
-                self._error("cannot reopen inline table with table header")
+                raise TOMLDecodeError(
+                    "cannot reopen inline table with table header",
+                    first_key_line, first_key_col,
+                )
             else:
                 intermediate_path = ".".join(key_parts[: i + 1])
                 if self._get_table_owner(intermediate_path) == "inline":
-                    self._error("cannot reopen inline table with table header")
+                    raise TOMLDecodeError(
+                        "cannot reopen inline table with table header",
+                        first_key_line, first_key_col,
+                    )
             # Record implicit ownership for intermediate tables using FULL path
             # from root (table headers always build from root, not from
             # _current_target).
@@ -398,8 +404,9 @@ class _Parser:
             existing_owner = self._get_table_owner(final_path)
             # Inline tables are frozen — cannot be re-opened as a regular table.
             if existing_owner == "inline":
-                self._error(
-                    "cannot reopen inline table with table header"
+                raise TOMLDecodeError(
+                    "cannot reopen inline table with table header",
+                    first_key_line, first_key_col,
                 )
             if existing_owner is not None and existing_owner != "implicit":
                 raise TOMLDecodeError(
@@ -618,12 +625,14 @@ class _Parser:
                     "cannot create sub-table because parent is not a table"
                 )
             elif getattr(current[part], "_frozen", False):
-                self._error(
-                    "cannot extend inline table with dotted key"
+                raise TOMLDecodeError(
+                    "cannot extend inline table with dotted key",
+                    key_line, key_col,
                 )
             elif self._get_table_owner(full_path) == "inline":
-                self._error(
-                    "cannot extend inline table with dotted key"
+                raise TOMLDecodeError(
+                    "cannot extend inline table with dotted key",
+                    key_line, key_col,
                 )
             # Record dotted ownership for intermediate tables using FULL path
             if self._get_table_owner(full_path) is None:
