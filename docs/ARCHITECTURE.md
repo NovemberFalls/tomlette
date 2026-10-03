@@ -86,7 +86,7 @@ Core parser module, organised as:
    | `_parse_multiline_literal_string()` | `'''...'''`, no escapes |
    | `_parse_basic_escape()` | resolve `\b`, `\t`, `\n`, `\f`, `\r`, `\"`, `\\` |
    | `_parse_unicode_escape(n)` | resolve `\uXXXX` or `\UXXXXXXXX` with validation |
-   | `_parse_value()` | **value dispatcher** — one clearly marked hook per value kind |
+   | `_parse_value(inline_path)` | **value dispatcher** — one clearly marked hook per value kind.  When *inline_path* is not ``None`` and the value is an inline table, the table is marked frozen (creation kind ``"inline"``) via ``_set_table_owner`` and an attribute ``_frozen`` on the ``dict``. |
 
    Table-ownership helpers (for redefinition tracking):
 
@@ -120,7 +120,7 @@ Core parser module, organised as:
    | Strings (basic, literal, multi-line) | `"`, `'` | NotImplementedError |
    | Numbers (int, float, hex, oct, bin) | `0-9`, `+`, `-` | **implemented** |
    | Arrays | `[` | **implemented** |
-   | Inline tables | `{` | NotImplementedError |
+   | Inline tables | `{` | **implemented** |
    | Anything else | — | `TOMLDecodeError("invalid value")` |
 
 ## Plugging in later areas
@@ -133,7 +133,7 @@ Each later area extends `_parse_value()` (or the top-level loop in `parse()`):
 | **numbers** | `_parse_value()` | digits, `+`, `-` → integers (decimal, hex, oct, bin), floats, inf, nan. Time-like tokens (digit followed by : and digit) raise NotImplementedError. Underscore validation on all numeric forms. |
 | **datetimes** | `_parse_value()` | date/time patterns (`YYYY-MM-DD`, `T`, `:`, fractional seconds, `Z`, `±hh:mm`) |
 | **arrays** | `_parse_value()` | `'['` → array of values, closing `']'` |
-| **inline-tables** | `_parse_value()` | `'{'` → inline-table key/value pairs, closing `'}'` |
+| **inline-tables** | `_parse_value(inline_path)` | `'{'` → inline-table key/value pairs, closing `'}'`.  Caller passes the full dotted path so the inline table is marked frozen (creation kind `"inline"`). Sub-tables built via dotted keys inside are NOT frozen � only actual inline table VALUES (the ``{...}``) are frozen. |
 | **tables** | `parse()` loop | `[name]` → table header with dotted key support; tracks `_current_target` and `_table_owners` |
 | **array-tables** | `parse()` loop | `[[name]]` → array-of-tables header; raises NotImplementedError |
 | **redefinition** | `_parse_key_value()` + result handling | Track key ownership; raise `TOMLDecodeError` on duplicates / overwrites |
