@@ -266,19 +266,20 @@ class _Parser:
     def _parse_table_header(
         self, result: dict, current_target: dict,
     ) -> None:
-        """Parse a standard table header ``[name]``.
+        """Parse a standard table header ``[name]`` or array-of-tables
+        header ``[[name]]``.
 
         Handles bare keys, quoted keys, and dotted key paths.
         Creates implicit super-tables as needed.
-        Only a comment may follow the closing ``]`` on the same line.
+        Only a comment may follow the closing ``]`` or ``]]`` on the same line.
         """
         self._advance()  # consume '['
 
         # Check for array-of-tables header
         if self._peek() == "[":
-            raise NotImplementedError(
-                "array of tables not yet implemented"
-            )
+            self._advance()  # consume second '['
+            self._parse_array_table_header(result)
+            return
 
         # Must have a key part (empty name is invalid)
         if self._peek() == "]":
@@ -367,31 +368,55 @@ class _Parser:
 
         # Build nested table structure from key_parts, tracking ownership.
         # Table headers always build from the root ``result`` dict.
+        # When an intermediate key points to an array-of-tables,
+        # the header resolves against the LAST element of that array.
         current = result
         for i, key_part in enumerate(key_parts[:-1]):
+            intermediate_path = ".".join(key_parts[: i + 1])
             if key_part not in current:
                 current[key_part] = {}
-            elif not isinstance(current[key_part], dict):
-                self._error("cannot create sub-table because parent is not a table")
-            elif getattr(current[key_part], "_frozen", False):
-                raise TOMLDecodeError(
-                    "cannot reopen inline table with table header",
-                    first_key_line, first_key_col,
-                )
-            else:
-                intermediate_path = ".".join(key_parts[: i + 1])
+                if self._get_table_owner(intermediate_path) is None:
+                    self._set_table_owner(intermediate_path, "implicit")
+                current = current[key_part]
+            elif isinstance(current[key_part], dict):
+                # Normal dict case — check for frozen inline tables
+                if getattr(current[key_part], "_frozen", False):
+                    raise TOMLDecodeError(
+                        "cannot reopen inline table with table header",
+                        first_key_line, first_key_col,
+                    )
                 if self._get_table_owner(intermediate_path) == "inline":
                     raise TOMLDecodeError(
                         "cannot reopen inline table with table header",
                         first_key_line, first_key_col,
                     )
-            # Record implicit ownership for intermediate tables using FULL path
-            # from root (table headers always build from root, not from
-            # _current_target).
-            implicit_path = ".".join(key_parts[: i + 1])
-            if self._get_table_owner(implicit_path) is None:
-                self._set_table_owner(implicit_path, "implicit")
-            current = current[key_part]
+                # Record implicit ownership for intermediate tables
+                if self._get_table_owner(intermediate_path) is None:
+                    self._set_table_owner(intermediate_path, "implicit")
+                current = current[key_part]
+            elif isinstance(current[key_part], list):
+                # Array-of-tables: resolve against the last element.
+                if not current[key_part]:
+                    raise TOMLDecodeError(
+                        "cannot create sub-table through empty array of tables",
+                        first_key_line, first_key_col,
+                    )
+                owner = self._get_table_owner(intermediate_path)
+                if owner != "array-table":
+                    raise TOMLDecodeError(
+                        "cannot create sub-table because parent is not a table",
+                        first_key_line, first_key_col,
+                    )
+                # Use the last element of the array as the base for
+                # remaining key parts. Do NOT also walk into
+                # current[key_part] — we've already entered the element.
+                current = current[key_part][-1]
+            else:
+                raise TOMLDecodeError(
+                    "cannot create sub-table because parent is not a table",
+                    first_key_line, first_key_col,
+                )
+
         # Final key: must be a table (dict).
         # If the table was created implicitly (by a sub-header or dotted key),
         # reuse the existing dict rather than overwriting it.
@@ -427,6 +452,165 @@ class _Parser:
         # subsequent key-value pairs are stored here.
         self._current_target = current[final_key]
         self._current_target_path = final_path
+
+    def _parse_array_table_header(self, result: dict) -> None:
+        """Parse an array-of-tables header ``[[name]]``.
+
+        Each header appends a new table to the list at that (possibly
+        dotted, possibly quoted) key and makes it the current table.
+        """
+        # Record the position of the first key character inside [[ ]]
+        # for R4 error positioning.
+        self._skip_ws()
+        first_key_line = self._line
+        first_key_col = self._col
+
+        # Parse the name parts: [[a]] or [[a.b]] or [["a"]] etc.
+        key_parts: list[str] = []
+
+        while True:
+            # Allow whitespace before each key part
+            self._skip_ws()
+            if self._at_end():
+                self._error("missing closing ']]' in array of tables header")
+            ch = self._peek()
+            if ch == '"':
+                key_parts.append(self._parse_quoted_key_string())
+            elif ch == "'":
+                key_parts.append(self._parse_quoted_key_string())
+            elif ch in self._BARE_KEY_CHARS:
+                key_parts.append(self._parse_key())
+            elif ch == ']':
+                # Empty array-of-tables header: [[]]
+                if not key_parts:
+                    self._error("empty array of tables name is not allowed")
+                break
+            else:
+                self._error("expected key part in array of tables header")
+
+            # Skip whitespace after key part
+            self._skip_ws()
+
+            if self._at_end():
+                self._error("missing closing ']]' in array of tables header")
+
+            if self._peek() == "]":
+                # Must be ]] (no whitespace between the two brackets)
+                if self._peek(1) == "]":
+                    self._advance()  # first ]
+                    self._advance()  # second ]
+                    break
+                else:
+                    # Single ] — this is an error; the closing delimiter
+                    # must be ]] without whitespace between the brackets.
+                    self._error("missing second ']' in array of tables header")
+
+            if self._peek() == ".":
+                # Dotted path: must be followed by another key part
+                self._advance()  # consume '.'
+                # After dot, skip whitespace
+                self._skip_ws()
+                if self._at_end() or self._peek() == ".":
+                    self._error("trailing dot in array of tables header")
+                # Loop continues to parse next key part
+                continue
+
+            self._error("invalid character in array of tables header")
+
+        # After ']]', only whitespace and comment(s) allowed before EOL/EOF.
+        self._skip_ws()
+        if not self._at_end() and self._peek() == "#":
+            self._skip_comment()
+        # Consume the newline if present
+        if not self._at_end():
+            ch = self._peek()
+            if ch == "\n":
+                self._advance()
+            elif ch == "\r":
+                if self._peek(1) == "\n":
+                    self._advance()  # advances past \r\n
+                else:
+                    self._error("bare CR not allowed")
+            else:
+                self._error("expected end of line or comment after array of tables header")
+
+        # Walk from the root ``result`` dict to the parent of the last key,
+        # creating implicit tables as needed.  Then get (or create) the array
+        # at the last key and append a new empty dict.
+        current = result
+        for i, key_part in enumerate(key_parts[:-1]):
+            full_path = ".".join(key_parts[: i + 1])
+            if key_part not in current:
+                # Create intermediate implicit table
+                if self._get_table_owner(full_path) is None:
+                    self._set_table_owner(full_path, "implicit")
+                current[key_part] = {}
+                current = current[key_part]
+            elif isinstance(current[key_part], dict):
+                # Check if it was created as an array-of-tables element.
+                # If so, this is invalid (passing through an array of tables
+                # with a sub-table header that doesn't continue the array).
+                owner = self._get_table_owner(full_path)
+                if owner == "array-table":
+                    raise TOMLDecodeError(
+                        f"cannot create sub-table through array of tables: "
+                        f"{full_path}",
+                        first_key_line, first_key_col,
+                    )
+                # Otherwise it's a plain table — OK, continue walking
+                current = current[key_part]
+            elif isinstance(current[key_part], list):
+                # Array-of-tables: resolve against the last element.
+                if not current[key_part]:
+                    raise TOMLDecodeError(
+                        "cannot create sub-table through empty array of tables",
+                        first_key_line, first_key_col,
+                    )
+                owner = self._get_table_owner(full_path)
+                if owner != "array-table":
+                    raise TOMLDecodeError(
+                        "cannot create sub-table because parent is not a table",
+                        first_key_line, first_key_col,
+                    )
+                # Use the last element of the array as the base for
+                # remaining key parts. Do NOT also walk into
+                # current[key_part].
+                current = current[key_part][-1]
+            else:
+                # Parent is not a dict or list — error
+                raise TOMLDecodeError(
+                    "cannot create sub-table because parent is not a table",
+                    first_key_line, first_key_col,
+                )
+
+        # The last key: get or create the array-of-tables and append.
+        final_key = key_parts[-1]
+        final_path = ".".join(key_parts)
+
+        if final_key not in current:
+            # Create the array with one empty dict element
+            current[final_key] = [{}]
+            self._set_table_owner(final_path, "array-table")
+            # Set current target to the new element
+            self._current_target = current[final_key][0]
+            self._current_target_path = final_path
+        else:
+            existing = current[final_key]
+            owner = self._get_table_owner(final_path)
+            if owner != "array-table":
+                # Trying to use [[ ]] on a key that is not an array-of-tables.
+                # This is a redefinition error — handled by the next area.
+                # For now, let the redefinition area catch it.
+                raise TOMLDecodeError(
+                    f"expected array of tables at '{final_key}', "
+                    f"got {type(existing).__name__}",
+                    first_key_line, first_key_col,
+                )
+            # Append a new empty dict to the existing array
+            existing.append({})
+            # Set current target to the new last element
+            self._current_target = existing[-1]
+            self._current_target_path = final_path
 
     def _parse_quoted_key_value(
         self, result: dict, current_target: dict,

@@ -135,7 +135,7 @@ Each later area extends `_parse_value()` (or the top-level loop in `parse()`):
 | **arrays** | `_parse_value()` | `'['` → array of values, closing `']'` |
 | **inline-tables** | `_parse_value(inline_path)` | `'{'` → inline-table key/value pairs, closing `'}'`.  Caller passes the full dotted path so the inline table is marked frozen (creation kind `"inline"`). Sub-tables built via dotted keys inside are NOT frozen � only actual inline table VALUES (the ``{...}``) are frozen. |
 | **tables** | `parse()` loop | `[name]` → table header with dotted key support; tracks `_current_target` and `_table_owners` |
-| **array-tables** | `parse()` loop | `[[name]]` → array-of-tables header; raises NotImplementedError |
+| **array-tables** | `parse()` loop | `[[name]]` → array-of-tables header implemented; resolves against last array element, walks through arrays for sub-tables |
 | **redefinition** | `_parse_key_value()` + result handling | Track key ownership; raise `TOMLDecodeError` on duplicates / overwrites |
 
 The dispatcher in `_parse_value()` uses one `if` block per value kind, each
