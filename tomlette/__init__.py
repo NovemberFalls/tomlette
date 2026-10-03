@@ -1,4 +1,4 @@
-"""tomlette — a TOML 1.0.0 parser (stdlib only, no tomllib/tomli)."""
+"""tomlette — a TOML 1.0.0 parser written from scratch using only the Python standard library."""
 
 from __future__ import annotations
 
