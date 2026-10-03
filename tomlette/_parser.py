@@ -397,20 +397,25 @@ class _Parser:
             elif isinstance(current[key_part], list):
                 # Array-of-tables: resolve against the last element.
                 if not current[key_part]:
-                    self._error(
-                        "cannot create sub-table through empty array of tables"
+                    raise TOMLDecodeError(
+                        "cannot create sub-table through empty array of tables",
+                        first_key_line, first_key_col,
                     )
                 owner = self._get_table_owner(intermediate_path)
                 if owner != "array-table":
-                    self._error(
-                        "cannot create sub-table because parent is not a table"
+                    raise TOMLDecodeError(
+                        "cannot create sub-table because parent is not a table",
+                        first_key_line, first_key_col,
                     )
                 # Use the last element of the array as the base for
                 # remaining key parts. Do NOT also walk into
                 # current[key_part] — we've already entered the element.
                 current = current[key_part][-1]
             else:
-                self._error("cannot create sub-table because parent is not a table")
+                raise TOMLDecodeError(
+                    "cannot create sub-table because parent is not a table",
+                    first_key_line, first_key_col,
+                )
 
         # Final key: must be a table (dict).
         # If the table was created implicitly (by a sub-header or dotted key),
@@ -526,23 +531,6 @@ class _Parser:
                     self._advance()  # advances past \r\n
                 else:
                     self._error("bare CR not allowed")
-            elif ch in " \t":
-                # trailing whitespace without comment/newline — check for more
-                self._skip_ws()
-                if not self._at_end() and self._peek() == "#":
-                    self._skip_comment()
-                # After comment, consume newline
-                if not self._at_end():
-                    ch = self._peek()
-                    if ch == "\n":
-                        self._advance()
-                    elif ch == "\r":
-                        if self._peek(1) == "\n":
-                            self._advance()
-                        else:
-                            self._error("bare CR not allowed")
-                    else:
-                        self._error("expected end of line or comment")
             else:
                 self._error("expected end of line or comment after array of tables header")
 
@@ -564,22 +552,25 @@ class _Parser:
                 # with a sub-table header that doesn't continue the array).
                 owner = self._get_table_owner(full_path)
                 if owner == "array-table":
-                    self._error(
+                    raise TOMLDecodeError(
                         f"cannot create sub-table through array of tables: "
-                        f"{full_path}"
+                        f"{full_path}",
+                        first_key_line, first_key_col,
                     )
                 # Otherwise it's a plain table — OK, continue walking
                 current = current[key_part]
             elif isinstance(current[key_part], list):
                 # Array-of-tables: resolve against the last element.
                 if not current[key_part]:
-                    self._error(
-                        "cannot create sub-table through empty array of tables"
+                    raise TOMLDecodeError(
+                        "cannot create sub-table through empty array of tables",
+                        first_key_line, first_key_col,
                     )
                 owner = self._get_table_owner(full_path)
                 if owner != "array-table":
-                    self._error(
-                        "cannot create sub-table because parent is not a table"
+                    raise TOMLDecodeError(
+                        "cannot create sub-table because parent is not a table",
+                        first_key_line, first_key_col,
                     )
                 # Use the last element of the array as the base for
                 # remaining key parts. Do NOT also walk into
@@ -587,7 +578,10 @@ class _Parser:
                 current = current[key_part][-1]
             else:
                 # Parent is not a dict or list — error
-                self._error("cannot create sub-table because parent is not a table")
+                raise TOMLDecodeError(
+                    "cannot create sub-table because parent is not a table",
+                    first_key_line, first_key_col,
+                )
 
         # The last key: get or create the array-of-tables and append.
         final_key = key_parts[-1]
@@ -607,9 +601,10 @@ class _Parser:
                 # Trying to use [[ ]] on a key that is not an array-of-tables.
                 # This is a redefinition error — handled by the next area.
                 # For now, let the redefinition area catch it.
-                self._error(
+                raise TOMLDecodeError(
                     f"expected array of tables at '{final_key}', "
-                    f"got {type(existing).__name__}"
+                    f"got {type(existing).__name__}",
+                    first_key_line, first_key_col,
                 )
             # Append a new empty dict to the existing array
             existing.append({})
