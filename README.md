@@ -61,4 +61,4 @@ Current score: **693 / 693** (all test cases pass).
 
 ## Showcase
 
-See [showcase/SUMMARY.md](showcase/SUMMARY.md) for the interactive progress chart and per-area breakdown.
+See [showcase/SUMMARY.md](showcase/SUMMARY.md) for the progress chart and per-area breakdown.

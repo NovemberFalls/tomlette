@@ -8,7 +8,6 @@ Usage:
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import sys
@@ -35,7 +34,10 @@ PLOT_LEFT, PLOT_TOP = 110, 80
 PLOT_RIGHT, PLOT_BOTTOM = 930, 520
 PLOT_W = PLOT_RIGHT - PLOT_LEFT
 PLOT_H = PLOT_BOTTOM - PLOT_TOP
-VIEW_W, VIEW_H = PLOT_W + PLOT_LEFT + 20, PLOT_BOTTOM + 50
+# 100 px below plot bottom for rotated labels; 20 px left margin = 950
+VIEW_W = PLOT_RIGHT + 20
+VIEW_H = PLOT_BOTTOM + 100
+
 
 # ── helpers ──────────────────────────────────────────────────────────────
 
@@ -135,14 +137,11 @@ def build_svg(data):
     for i, d in enumerate(data):
         px = PLOT_LEFT + i * (PLOT_W / (n - 1))
         # Rotate labels 45 degrees for readability
-        _svg_el("text", {
-            "x": str(px), "y": str(label_y),
-            "fill": "#475569", "font-size": "10",
-            "font-family": "sans-serif",
-            "text-anchor": "end",
-            "dominant-baseline": "hanging",
-            "transform": f"rotate(-45, {px}, {label_y})",
-        }, text=d["label"])
+        _text_el(svg, px, label_y, d["label"],
+                 size=10, fill="#475569",
+                 anchor="end", baseline="hanging",
+                 font="sans-serif")
+        svg[-1].set("transform", f"rotate(-45, {px}, {label_y})")
 
     # ── title ──
     _text_el(svg, (PLOT_LEFT + PLOT_RIGHT) / 2, 30,
@@ -156,25 +155,32 @@ def build_svg(data):
         _line(svg, x1, y1, x2, y2, stroke="#3b82f6", sw=2.5)
 
     # ── markers and labels ──
+    # For points very near the top (above y=92), place value label below
+    # the marker so it does not sit on or above the top gridline.
     for px, py, val in points:
         _circle(svg, px, py, r=5, fill="#3b82f6", stroke="#fff", sw=2)
-        # Place value slightly above the marker
-        offset = -12 if val != 0 else 18
+        if val != 0 and py < 92:
+            offset = 18  # below marker
+        else:
+            offset = -12  # above marker
         _text_el(svg, px, py + offset, str(val),
                  size=10, fill="#0f172a",
                  anchor="middle", baseline="middle")
 
     # ── final value callout ──
+    # Place below the last marker label to avoid overlap with the marker.
     lx, ly, lv = points[-1]
-    callout_y = ly - 22
+    # The last marker label is at ly + (18 if ly<92 else -12).
+    # The marker circle bottom is at ly + 5.  Place the callout box well
+    # below everything: y = ly + 36.
+    callout_box_y = ly + 36
+    callout_text_y = callout_box_y + 14  # centre of 28px-high box
     # Highlight box
-    _svg_el("rect", {
-        "x": str(lx - 30), "y": str(callout_y - 14),
-        "width": "60", "height": "28",
-        "fill": "#dcfce7", "rx": "4", "stroke": "#22c55e",
-        "stroke-width": "1.5",
-    })
-    _text_el(svg, lx, callout_y,
+    _rect(svg, lx - 30, callout_box_y, 60, 28, fill="#dcfce7")
+    svg[-1].set("rx", "4")
+    svg[-1].set("stroke", "#22c55e")
+    svg[-1].set("stroke-width", "1.5")
+    _text_el(svg, lx, callout_text_y,
              f"{MAX_PASSED} / {MAX_PASSED}",
              size=13, fill="#166534",
              anchor="middle", baseline="middle")
@@ -241,8 +247,8 @@ def build_summary(data):
 
 # ── checks ───────────────────────────────────────────────────────────────
 
-def run_checks(data):
-    """Return (ok: bool, messages: list[str])."""
+def run_history_checks(data):
+    """Return list of failure messages for history checks (a) and (b)."""
     msgs: list[str] = []
 
     # (a) exact labels
@@ -270,7 +276,7 @@ def main():
 
     if "--check" in sys.argv:
         # Run checks on history
-        check_msgs = run_checks(data)
+        check_msgs = run_history_checks(data)
         if check_msgs:
             for m in check_msgs:
                 print(f"FAIL: {m}", file=sys.stderr)
@@ -288,25 +294,40 @@ def main():
                 print(f"FAIL: {path} does not exist", file=sys.stderr)
                 ok = False
             else:
-                actual = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+                try:
+                    actual = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+                except FileNotFoundError:
+                    print(f"FAIL: {path} does not exist", file=sys.stderr)
+                    ok = False
+                    continue
                 if actual != expected:
                     print(f"FAIL: {path} content mismatch (rebuild differs)", file=sys.stderr)
                     ok = False
 
-        # (d) SVG parses and contains every passed count as text
+        # (d) SVG parses and contains every passed count and task label as text
         try:
-            tree = ET.parse(SVG_PATH)
-            svg_text = ET.tostring(tree.getroot(), encoding="unicode")
-            for d in data:
-                if str(d["passed"]) not in svg_text:
-                    print(f"FAIL: SVG missing text '{d['passed']}'", file=sys.stderr)
-                    ok = False
+            ET.fromstring(svg_content)
+            # SVG parses OK
         except ET.ParseError as e:
             print(f"FAIL: SVG parse error: {e}", file=sys.stderr)
             ok = False
+        else:
+            for d in data:
+                if str(d["passed"]) not in svg_content:
+                    print(f"FAIL: SVG missing text '{d['passed']}'", file=sys.stderr)
+                    ok = False
+                if d["label"] not in svg_content:
+                    print(f"FAIL: SVG missing label text '{d['label']}'", file=sys.stderr)
+                    ok = False
 
         # (e) SUMMARY.md contains every area row and 693/693
-        summary_text = SUMMARY_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
+        try:
+            summary_text = SUMMARY_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
+        except FileNotFoundError:
+            print(f"FAIL: {SUMMARY_PATH} does not exist", file=sys.stderr)
+            ok = False
+            summary_text = ""
+
         area_order = [
             "lexer", "strings", "numbers", "datetimes", "arrays",
             "tables", "inline-tables", "array-tables", "redefinition",
