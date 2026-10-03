@@ -86,6 +86,11 @@ class _Parser:
         self._current_target: dict | None = None
         # Full dotted path from root to _current_target (None = root).
         self._current_target_path: str | None = None
+        # Nesting depth for arrays and inline tables.
+        self._nesting_depth: int = 0
+
+    # Maximum nesting depth for arrays and inline tables.
+    _MAX_NESTING: int = 100
 
     # -- table ownership helpers (for redefinition support) ────────────
 
@@ -1469,7 +1474,10 @@ class _Parser:
                 result = self._parse_float_exp_after_int(cleaned, pos, err_line, err_col)
                 return result
 
-        val_int = int(cleaned)
+        try:
+            val_int = int(cleaned)
+        except ValueError:
+            self._error_at(err_line, err_col, "too many digits in integer")
         # 64-bit signed range check: [-2^63, 2^63-1]
         if val_int > 0x8000000000000000 or (
                 val_int == 0x8000000000000000 and sign != "-"):
@@ -1554,7 +1562,10 @@ class _Parser:
                 self._line = err_line
                 self._col = err_col
                 return self._parse_datetime(err_line, err_col, expect_date=False)
-            val = int(int_part)
+            try:
+                val = int(int_part)
+            except ValueError:
+                self._error_at(err_line, err_col, "too many digits in integer")
             # 64-bit signed range check (unsigned → max is 2^63 - 1)
             if val > 0x7FFFFFFFFFFFFFFF:
                 self._error_at(err_line, err_col, "integer out of 64-bit signed range")
@@ -2174,155 +2185,163 @@ class _Parser:
         redefinition area can reject any attempt to add keys or sub-tables to
         them from outside.
         """
-        # ``{`` already consumed by caller
-        result: _FrozenDict = _FrozenDict()
-
-        self._advance()  # consume '{'
-
-        self._skip_inline_ws()
-
-        if self._at_end():
-            self._error("missing closing '}' for inline table")
-
-        # Empty inline table: ``}``
-        if self._peek() == "}":
-            self._advance()  # consume '}'
-            if path_prefix is not None:
-                self._set_table_owner(path_prefix, "inline")
-            return result
-
-        # Parse key-value pairs
-        while True:
+        # Nesting-depth guard: error is raised at the opening '{'.
+        if self._nesting_depth >= self._MAX_NESTING:
+            self._error("inline table nesting depth exceeds maximum")
+        self._nesting_depth += 1
+        try:
+            # ``{`` already consumed by caller
+            result: _FrozenDict = _FrozenDict()
+    
+            self._advance()  # consume '{'
+    
             self._skip_inline_ws()
-
+    
             if self._at_end():
                 self._error("missing closing '}' for inline table")
-
-            ch = self._peek()
-
-            # Closing brace -> end of inline table
-            if ch == "}":
-                self._advance()
+    
+            # Empty inline table: ``}``
+            if self._peek() == "}":
+                self._advance()  # consume '}'
                 if path_prefix is not None:
                     self._set_table_owner(path_prefix, "inline")
                 return result
-
-            # Comma without preceding value -> leading or double comma
-            if ch == ",":
-                self._error("comma without preceding value")
-
-            # Parse the key
-            key_line = self._line
-            key_col = self._col
-            first_key = self._parse_inline_key()
-
-            self._skip_inline_ws()
-
-            # Check for dotted key continuation inside the inline table
-            if not self._at_end() and self._peek() == ".":
-                # Dotted key: build nested tables inside this inline table
-                key_parts: list[str] = [first_key]
-                self._advance()  # consume the first '.' (after first_key)
-                while True:
-                    self._skip_inline_ws()
-                    if self._at_end():
-                        self._error("trailing dot in inline table key")
-                    # Parse next key part
-                    k = self._parse_inline_key()
-                    key_parts.append(k)
+    
+            # Parse key-value pairs
+            while True:
+                self._skip_inline_ws()
+    
+                if self._at_end():
+                    self._error("missing closing '}' for inline table")
+    
+                ch = self._peek()
+    
+                # Closing brace -> end of inline table
+                if ch == "}":
+                    self._advance()
+                    if path_prefix is not None:
+                        self._set_table_owner(path_prefix, "inline")
+                    return result
+    
+                # Comma without preceding value -> leading or double comma
+                if ch == ",":
+                    self._error("comma without preceding value")
+    
+                # Parse the key
+                key_line = self._line
+                key_col = self._col
+                first_key = self._parse_inline_key()
+    
+                self._skip_inline_ws()
+    
+                # Check for dotted key continuation inside the inline table
+                if not self._at_end() and self._peek() == ".":
+                    # Dotted key: build nested tables inside this inline table
+                    key_parts: list[str] = [first_key]
+                    self._advance()  # consume the first '.' (after first_key)
+                    while True:
+                        self._skip_inline_ws()
+                        if self._at_end():
+                            self._error("trailing dot in inline table key")
+                        # Parse next key part
+                        k = self._parse_inline_key()
+                        key_parts.append(k)
+                        self._skip_inline_ws()
+                        if self._at_end():
+                            self._error("missing value for dotted key in inline table")
+                        if self._peek() == "=":
+                            break
+                        if self._peek() != ".":
+                            self._error("expected '=' or '.' in dotted inline table key")
+                        self._advance()  # consume '.', continue loop
+    
+                    # '=' is at current position
+                    self._advance()  # consume '='
                     self._skip_inline_ws()
                     if self._at_end():
                         self._error("missing value for dotted key in inline table")
-                    if self._peek() == "=":
-                        break
-                    if self._peek() != ".":
-                        self._error("expected '=' or '.' in dotted inline table key")
-                    self._advance()  # consume '.', continue loop
-
-                # '=' is at current position
-                self._advance()  # consume '='
-                self._skip_inline_ws()
-                if self._at_end():
-                    self._error("missing value for dotted key in inline table")
-
-                value = self._parse_value()
-
-                # Build nested structure inside result
-                current = result
-                for i, part in enumerate(key_parts[:-1]):
-                    if part not in current:
-                        current[part] = {}  # Intermediate tables are NOT frozen
-                    elif not isinstance(current[part], dict):
-                        self._error(
-                            "cannot create sub-table because parent is not a table"
+    
+                    value = self._parse_value()
+    
+                    # Build nested structure inside result
+                    current = result
+                    for i, part in enumerate(key_parts[:-1]):
+                        if part not in current:
+                            current[part] = {}  # Intermediate tables are NOT frozen
+                        elif not isinstance(current[part], dict):
+                            self._error(
+                                "cannot create sub-table because parent is not a table"
+                            )
+                        elif getattr(current[part], "_frozen", False):
+                            self._error(
+                                "cannot extend inline table with dotted key"
+                            )
+                        current = current[part]
+    
+                    final_key = key_parts[-1]
+                    if final_key in current:
+                        raise TOMLDecodeError("duplicate key", key_line, key_col)
+                    current[final_key] = value
+                    # If the final value is a nested inline table, mark it inline
+                    if isinstance(value, dict) and path_prefix is not None:
+                        self._set_table_owner(
+                            f"{path_prefix}.{'.'.join(key_parts)}", "inline"
                         )
-                    elif getattr(current[part], "_frozen", False):
-                        self._error(
-                            "cannot extend inline table with dotted key"
-                        )
-                    current = current[part]
-
-                final_key = key_parts[-1]
-                if final_key in current:
-                    raise TOMLDecodeError("duplicate key", key_line, key_col)
-                current[final_key] = value
-                # If the final value is a nested inline table, mark it inline
-                if isinstance(value, dict) and path_prefix is not None:
-                    self._set_table_owner(
-                        f"{path_prefix}.{'.'.join(key_parts)}", "inline"
-                    )
-
-            else:
-                # Simple (non-dotted) key
-                if self._at_end() or self._peek() != "=":
-                    self._error("expected '=' after key in inline table")
-                self._advance()  # consume '='
+    
+                else:
+                    # Simple (non-dotted) key
+                    if self._at_end() or self._peek() != "=":
+                        self._error("expected '=' after key in inline table")
+                    self._advance()  # consume '='
+                    self._skip_inline_ws()
+                    if self._at_end():
+                        self._error("missing value in inline table")
+    
+                    nested_path = f"{path_prefix}.{first_key}" if path_prefix else None
+                    value = self._parse_value(nested_path)
+    
+                    # Duplicate key check
+                    if first_key in result:
+                        raise TOMLDecodeError("duplicate key", key_line, key_col)
+                    result[first_key] = value
+    
+                # After value: skip inline whitespace/comments
                 self._skip_inline_ws()
-                if self._at_end():
-                    self._error("missing value in inline table")
-
-                nested_path = f"{path_prefix}.{first_key}" if path_prefix else None
-                value = self._parse_value(nested_path)
-
-                # Duplicate key check
-                if first_key in result:
-                    raise TOMLDecodeError("duplicate key", key_line, key_col)
-                result[first_key] = value
-
-            # After value: skip inline whitespace/comments
-            self._skip_inline_ws()
-
-            if self._at_end():
-                self._error("missing closing '}' for inline table")
-
-            ch = self._peek()
-
-            if ch == ",":
-                # Consume comma and continue
-                self._advance()
-                self._skip_inline_ws()
-
+    
                 if self._at_end():
                     self._error("missing closing '}' for inline table")
-
+    
                 ch = self._peek()
-                if ch == "}":
-                    # Trailing comma before closing brace -> error
-                    self._error("trailing comma in inline table")
+    
                 if ch == ",":
-                    self._error("comma without preceding value")
-                # Continue to next key-value pair
-                continue
+                    # Consume comma and continue
+                    self._advance()
+                    self._skip_inline_ws()
+    
+                    if self._at_end():
+                        self._error("missing closing '}' for inline table")
+    
+                    ch = self._peek()
+                    if ch == "}":
+                        # Trailing comma before closing brace -> error
+                        self._error("trailing comma in inline table")
+                    if ch == ",":
+                        self._error("comma without preceding value")
+                    # Continue to next key-value pair
+                    continue
+    
+                elif ch == "}":
+                    self._advance()
+                    if path_prefix is not None:
+                        self._set_table_owner(path_prefix, "inline")
+                    return result
+    
+                else:
+                    self._error("missing separator between key-value pairs in inline table")
 
-            elif ch == "}":
-                self._advance()
-                if path_prefix is not None:
-                    self._set_table_owner(path_prefix, "inline")
-                return result
 
-            else:
-                self._error("missing separator between key-value pairs in inline table")
-
+        finally:
+            self._nesting_depth -= 1
     def _parse_inline_key(self) -> str:
         """Parse a key inside an inline table: bare, double-quoted, or single-quoted."""
         ch = self._peek()
@@ -2345,79 +2364,87 @@ class _Parser:
         the closing bracket (the last is handled by the caller).
         Raises ``NotImplementedError`` for inline tables (``{``).
         """
-        assert self._peek() == "["
-        self._advance()  # consume '['
-        arr: list = []
-
-        while True:
-            self._skip_ws_newlines_comments()
-
-            if self._at_end():
-                self._error("missing closing bracket for array")
-
-            ch = self._peek()
-
-            # Closing bracket → end of array
-            if ch == "]":
-                self._advance()  # consume ']'
-                break
-
-            # Comma without preceding value → leading or double comma
-            if ch == ",":
-                self._error("comma without preceding value")
-
-            # Inline tables are not yet implemented (later area)
-            # Inline tables: parse inline table value
-            if ch == "{":
-                val = self._parse_inline_table()
-                arr.append(val)
-                # Continue to the normal post-value handling below
-            else:
-                # Parse the value element
-                val = self._parse_value()
-                arr.append(val)
-
-            # After value: skip whitespace/newlines/comments
-            self._skip_ws_newlines_comments()
-
-            if self._at_end():
-                self._error("missing closing bracket for array")
-
-            ch = self._peek()
-
-            if ch == ",":
-                # Consume comma and continue to next element
-                self._advance()
+        # Nesting-depth guard: error is raised at the opening '['.
+        if self._nesting_depth >= self._MAX_NESTING:
+            self._error("array nesting depth exceeds maximum")
+        self._nesting_depth += 1
+        try:
+            assert self._peek() == "["
+            self._advance()  # consume '['
+            arr: list = []
+    
+            while True:
                 self._skip_ws_newlines_comments()
-
+    
                 if self._at_end():
                     self._error("missing closing bracket for array")
-
+    
                 ch = self._peek()
-
+    
+                # Closing bracket → end of array
                 if ch == "]":
-                    # Trailing comma: consume ']' and break
+                    self._advance()  # consume ']'
+                    break
+    
+                # Comma without preceding value → leading or double comma
+                if ch == ",":
+                    self._error("comma without preceding value")
+    
+                # Inline tables are not yet implemented (later area)
+                # Inline tables: parse inline table value
+                if ch == "{":
+                    val = self._parse_inline_table()
+                    arr.append(val)
+                    # Continue to the normal post-value handling below
+                else:
+                    # Parse the value element
+                    val = self._parse_value()
+                    arr.append(val)
+    
+                # After value: skip whitespace/newlines/comments
+                self._skip_ws_newlines_comments()
+    
+                if self._at_end():
+                    self._error("missing closing bracket for array")
+    
+                ch = self._peek()
+    
+                if ch == ",":
+                    # Consume comma and continue to next element
+                    self._advance()
+                    self._skip_ws_newlines_comments()
+    
+                    if self._at_end():
+                        self._error("missing closing bracket for array")
+    
+                    ch = self._peek()
+    
+                    if ch == "]":
+                        # Trailing comma: consume ']' and break
+                        self._advance()
+                        break
+    
+                    if ch == ",":
+                        # Double comma
+                        self._error("comma without preceding value")
+    
+                    # Otherwise: continue loop to parse next element
+                    continue
+    
+                elif ch == "]":
                     self._advance()
                     break
+    
+                else:
+                    # Not a comma or closing bracket after value
+                    self._error(
+                        "missing separator between array elements"
+                    )
+    
+            return arr
 
-                if ch == ",":
-                    # Double comma
-                    self._error("comma without preceding value")
-
-                # Otherwise: continue loop to parse next element
-                continue
-
-            elif ch == "]":
-                self._advance()
-                break
-
-            else:
-                # Not a comma or closing bracket after value
-                self._error(
-                    "missing separator between array elements"
-                )
-
-        return arr
+        finally:
+            self._nesting_depth -= 1
 
     # -- value dispatcher --
     # One clearly marked hook per value kind.  Areas are implemented
