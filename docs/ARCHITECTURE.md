@@ -56,9 +56,23 @@ Core parser module, organised as:
       `"header"` (explicitly created by a table header),
       `"dotted"` (created by a dotted key `a.b.c = 1`),
       `"implicit"` (intermediate table auto-created by a sub-table
-      header), or `"inline"` (frozen value from an inline table;
-      reserved for the later inline-tables area).  The redefinition
-      area uses this map to detect illegal table re-openings.
+      header), or `"inline"` (frozen value from an inline table).
+      The redefinition area uses this map to detect illegal
+      table re-openings.
+
+   **Redefinition rules enforced by the data model** (R4 — first char of the
+   offending key):
+
+   | Rule | When it fires | Error raised |
+   |------|--------------|--------------|
+   | Duplicate key in table | A bare or quoted key is assigned a second time in the same table (both bare and quoted spellings of the same name resolve to the same key) | `TOMLDecodeError("duplicate key", …)` |
+   | Duplicate table header | A `[name]` header is encountered where the final path already has an owner other than `"implicit"` (e.g. a previous header or a dotted key defined it) | `TOMLDecodeError("duplicate key in table header", …)` |
+   | Header on non-table | A table header names a key that currently holds a non-dict value (e.g. `[a]` then `[a.b]` where `a.b = 1`) | `TOMLDecodeError("cannot create sub-table …", …)` |
+   | Dotted key into header table | A dotted key traverses through an intermediate path whose owner is `"header"` (the table was explicitly defined by a header elsewhere) | `TOMLDecodeError("cannot add to table explicitly defined by header via dotted key", …)` |
+   | Traverse non-table via dotted key | A dotted key tries to extend a path where an intermediate component holds a non-dict value (e.g. `a.b = 1` then `a.b.c = 2`) | `TOMLDecodeError("cannot create sub-table …", …)` |
+   | Inline table frozen | Nothing may add keys or sub-tables to an inline table (or its intermediate sub-tables) after it is created — neither by a subsequent table header nor by a dotted key | `TOMLDecodeError("cannot reopen inline table …", …)` or `"cannot extend inline table with dotted key", …)` |
+   | Super-table defined twice | An implicitly created super-table may be explicitly defined by a header **once** (owner upgrades from `"implicit"` to `"header"`), but a **second** header for the same table raises duplicate | `TOMLDecodeError("duplicate key in table header", …)` |
+   | `[[a]]` on non-array | `[[a]]` may not be used on a key that holds a static array, an inline table, a plain table defined by `[a]`, or a non-table value | `TOMLDecodeError("expected array of tables …", …)`
 
    Public entry point:
 
@@ -136,7 +150,7 @@ Each later area extends `_parse_value()` (or the top-level loop in `parse()`):
 | **inline-tables** | `_parse_value(inline_path)` | `'{'` → inline-table key/value pairs, closing `'}'`.  Caller passes the full dotted path so the inline table is marked frozen (creation kind `"inline"`). Sub-tables built via dotted keys inside are NOT frozen � only actual inline table VALUES (the ``{...}``) are frozen. |
 | **tables** | `parse()` loop | `[name]` → table header with dotted key support; tracks `_current_target` and `_table_owners` |
 | **array-tables** | `parse()` loop | `[[name]]` → array-of-tables header implemented; resolves against last array element, walks through arrays for sub-tables |
-| **redefinition** | `_parse_key_value()` + result handling | Track key ownership; raise `TOMLDecodeError` on duplicates / overwrites |
+| **redefinition** | `_parse_table_header()` + `_parse_dotted_key_value()` + `_parse_array_table_header()` + key-value stores | Semantic redefinition checks (R4). Duplicate key in same table; duplicate `[name]` header; header on non-table value; dotted key traversing into a table explicitly defined by header (`"header"` owner); dotted key extending through non-table; inline table immutability (frozen by `"inline"` owner); super-table defined twice (implicit → header upgrade, then duplicate); `[[name]]` on non-array. Owner upgraded from `"implicit"` to `"header"` when a header explicitly defines a previously-implicit super-table so the second definition is caught.
 
 The dispatcher in `_parse_value()` uses one `if` block per value kind, each
 clearly commented, so that implementing a new area is just replacing the
