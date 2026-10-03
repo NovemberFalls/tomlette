@@ -1,0 +1,124 @@
+{
+  "verdict": "pass",
+  "question": "",
+  "judgement": "The lexer area (43 cases) is correctly implemented and verified by execution: all 43 pass for the right reasons (valid -> exact expected values, invalid -> real TDE, no NIE, no silent-accept), the R1 boolean error-position contract (first char of value) is satisfied including the falsey/truer cases, load() handles strict UTF-8/BOM/UTF-16, unsupported syntax raises NIE, and every TDE carries a real (line,col). All gate commands exit 0 and --record lexer was applied.",
+  "evidence": [
+    {
+      "cmd": "python scripts/suite_score.py",
+      "observed": "lexer: 43/43 ... error-positions: 1/14 total: 120/693  (EXIT 0)"
+    },
+    {
+      "cmd": "python scripts/suite_score.py --failures --area lexer",
+      "observed": "lexer: 43/43 ... total: 120/693  (no 'FAIL' lines; EXIT 0)"
+    },
+    {
+      "cmd": "python scripts/suite_score.py --check lexer",
+      "observed": "lexer: 43/43 ... total: 120/693  (EXIT 0)"
+    },
+    {
+      "cmd": "python -m pytest -q",
+      "observed": "3 passed in 0.16s  (EXIT 0)"
+    },
+    {
+      "cmd": "python loop over scorer._run_suite_case for every lexer-area case (43)",
+      "observed": "8 valid -> {'t':True,'f':False} or {}; 35 invalid -> all TOMLDecodeError; 0 NotImplementedError, 0 parsed (right reasons)"
+    },
+    {
+      "cmd": "python: loads('starting-same-false     = falsey\\n') and ... = truer\\n'",
+      "observed": "starting-same-false -> TDE line=1 col=27 'expected boolean'; starting-same-true -> TDE line=1 col=27 (value's first char, not trailing junk)"
+    },
+    {
+      "cmd": "python: loads('a = <bad bool>') for 16 bad-bool inputs (falsey, truer, tru, fals, True, FALSE, falsify, falsE, trUe, just-t, just-f, ...)",
+      "observed": "all -> TDE line=1 col=5 (first char of value); true/false -> parsed True/False"
+    },
+    {
+      "cmd": "python: load(BytesIO(b)) for leading BOM, in-text BOM, bad-UTF-8 (mid, end), UTF-16 LE (with/without BOM)",
+      "observed": "leading BOM -> {'a':True}; in-text BOM -> TDE line=1 col=5 'BOM not allowed'; bad UTF-8 mid -> TDE col=5, end -> TDE col=10 'invalid UTF-8 encoding'; UTF-16 -> TDE"
+    },
+    {
+      "cmd": "python: loads on unsupported value syntax (string, int/float, inf/nan, date-like, array, inline-table, table/array-of-table headers)",
+      "observed": "all -> NotImplementedError (strings/numbers/inf-nan/arrays/inline-tables/table-headers); none parsed"
+    },
+    {
+      "cmd": "python: load(BytesIO) over the 6 lexer-area invalid/control cases + empty/comment/EOL scenarios",
+      "observed": "bare-cr -> TDE line=2 col=1; bare-formfeed -> TDE line=1 col=17; bare-vertical-tab -> TDE line=1 col=21; only-ff/null/vt -> TDE line=1 col=1; empty(nothing,space,tab,LF,CRLF) -> {}; comment-only -> {}; bare CR -> TDE; value at EOF/LF/CRLF -> parsed; 'a = true b' -> TDE 'expected end of line' (real line,col every time)"
+    },
+    {
+      "cmd": "cat scores/history.json",
+      "observed": "2 entries: baseline (0/693, lexer 0/43) and lexer (120/693, lexer 43/43); no regression (baseline passing-list empty)"
+    }
+  ],
+  "qa_cases": [
+    {
+      "id": "QA-1",
+      "class": "AUTO",
+      "section": "gate",
+      "test": "All 43 lexer cases pass for the RIGHT reasons (valid->expected value, invalid->TDE, no NIE, no silent-accept).",
+      "how": "python scripts/suite_score.py --failures --area lexer  + a python loop calling the scorer's _run_suite_case on each lexer case to record reason/exception type",
+      "expected": "lexer: 43/43 with no FAIL lines",
+      "observed": "lexer 43/43; 8 valid parsed to exact expected values; 35 invalid all raised TOMLDecodeError; 0 NotImplementedError, 0 silently parsed",
+      "ai_verdict": "pass"
+    },
+    {
+      "id": "QA-2",
+      "class": "AUTO",
+      "section": "lexer",
+      "test": "R1 contract: boolean errors are TDE at the FIRST character of the value, not the trailing junk.",
+      "how": "python probe with the REAL test-file byte contents (value at col 27) and synthetic 'a = ...' inputs",
+      "expected": "TDE at the column of the value's first char (col 27 in real files; col 5 in 'a = ...')",
+      "observed": "starting-same-false -> TDE line=1 col=27; starting-same-true -> TDE line=1 col=27; all 16 synthetic bad-bool inputs -> col=5; true/false -> parsed True/False",
+      "ai_verdict": "pass"
+    },
+    {
+      "id": "QA-3",
+      "class": "AUTO",
+      "section": "lexer",
+      "test": "load(fp) decodes strict UTF-8; rejects invalid UTF-8 / in-text BOM / UTF-16 with a real (line, col).",
+      "how": "python load(BytesIO(...)) over leading-BOM, in-text-BOM, bad-UTF-8-mid, bad-UTF-8-at-end, UTF-16-LE (with/without BOM)",
+      "expected": "leading BOM -> parsed; in-text BOM / bad UTF-8 / UTF-16 -> TDE with line>=1, col>=1",
+      "observed": "leading BOM -> {'a':True}; in-text BOM -> TDE col=5 'BOM not allowed'; bad UTF-8 mid -> TDE col=5, end -> TDE col=10; UTF-16 -> TDE",
+      "ai_verdict": "pass"
+    },
+    {
+      "id": "QA-4",
+      "class": "AUTO",
+      "section": "lexer",
+      "test": "Unsupported value syntax raises NotImplementedError (never silently accepted).",
+      "how": "python loads() probes: quoted string, int/float, inf/-inf/nan, date-looking, array, inline-table, table header, array-of-tables header",
+      "expected": "NotImplementedError for each unsupported kind",
+      "observed": "strings/numbers/inf/nan/arrays/inline-tables/table-headers all raised NIE; none parsed",
+      "ai_verdict": "pass"
+    },
+    {
+      "id": "QA-5",
+      "class": "AUTO",
+      "section": "lexer",
+      "test": "The six lexer-area control cases raise TDE at a real position (bare CR, FF/VT as value, only-ff/null/vt).",
+      "how": "python load(BytesIO) over the six invalid/control lexer-area byte contents",
+      "expected": "TDE with line>=1, col>=1 at the offending control char / bare CR",
+      "observed": "bare-cr -> TDE line=2 col=1; bare-formfeed -> TDE line=1 col=17; bare-vertical-tab -> TDE line=1 col=21; only-ff/null/vt -> TDE line=1 col=1",
+      "ai_verdict": "pass"
+    },
+    {
+      "id": "QA-6",
+      "class": "AUTO",
+      "section": "gate",
+      "test": "--record lexer appended a history entry; --check lexer exits 0 (incl. no-regression); pytest passes.",
+      "how": "python scripts/suite_score.py --check lexer ; python -m pytest -q ; inspect scores/history.json",
+      "expected": "history has baseline + lexer(43/43) entries; --check and pytest exit 0",
+      "observed": "history = {baseline:0/693 (lexer0/43), lexer:120/693 (lexer43/43)}; --check EXIT 0; pytest 3 passed EXIT 0",
+      "ai_verdict": "pass"
+    },
+    {
+      "id": "QA-7",
+      "class": "AUTO",
+      "section": "lexer",
+      "test": "Empty docs / comments / newlines / EOL behave per spec (LF & CRLF; bare CR error; value at EOF OK; trailing junk rejected).",
+      "how": "python load() probes over empty-*, comment-*, newline and EOL scenarios",
+      "expected": "{} for empty/comment-only; TDE for bare CR; OK for value-at-EOF / LF / CRLF; trailing junk -> TDE",
+      "observed": "empty(nothing,space,tab,LF,CRLF) -> {}; comment-only(no-eol) -> {}; bare CR -> TDE; value at EOF/LF/CRLF -> parsed OK; 'a = true b' -> TDE 'expected end of line'",
+      "ai_verdict": "pass"
+    }
+  ],
+  "feedback": ""
+}

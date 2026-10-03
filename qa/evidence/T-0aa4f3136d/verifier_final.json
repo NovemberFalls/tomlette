@@ -1,0 +1,158 @@
+{
+  "verdict": "pass",
+  "question": "",
+  "judgement": "The strings area (124/124) is correctly and completely implemented. Verified independently: the gate (suite_score.py) exits 0 with strings 124/124 and total 246/693; the no-regression check (--check strings) exits 0; pytest passes (11 tests); and a second independent driver (drive_strings_verify.py) reproduces 124/124 while confirming no NotImplementedError, no wrong exception type, real 1-based R2 error positions, and zero regression over prior history entries. The parser is genuinely spec-compliant (real control-char rules, unicode-escape scalar-value validation incl. surrogates and >0x10FFFF, the 3/4/5/6+ closing-quote rule, line-ending-backslash trim, and opening-newline trim) with no hard-coding or test-file-name special-casing (rule 6). Quoted keys (single-line basic + literal) parse; multi-line keys are rejected exactly as the toml-test suite (invalid/key/multiline-key-01/02) and the spec require. history.json was appended (baseline and lexer entries untouched), ARCHITECTURE.md updated, working tree clean. ONE DEFECT: the auxiliary evidence script edge_probe.py exits 1 at line 64 because it asserts a triple-quoted (multi-line) key 'key' should parse - the opposite of what the toml-test suite and spec require. The parser correctly rejects it (TOMLDecodeError at 1,1); the assertion itself is a bug (it should test a single-line quoted key, or be removed). This does not affect the deliverable parser or any suite result.",
+  "evidence": [
+    {
+      "cmd": "python scripts/suite_score.py",
+      "observed": "lexer 43/43, strings 124/124, numbers 8/95, datetimes 4/79, arrays 0/37, tables 43/121, inline-tables 0/40, array-tables 0/24, redefinition 4/54, spec 17/62, error-positions 3/14, total: 246/693, ===GATE_EXIT: 0==="
+    },
+    {
+      "cmd": "python scripts/suite_score.py --check strings",
+      "observed": "same totals, strings 124/124, ===CHECK_EXIT: 0==="
+    },
+    {
+      "cmd": "python -m pytest -q",
+      "observed": "11 passed in 0.17s, ===PYTEST_EXIT: 0==="
+    },
+    {
+      "cmd": "python scripts/suite_score.py --failures --area strings",
+      "observed": "strings: 124/124 (no failing strings cases), exit=0"
+    },
+    {
+      "cmd": "python qa/evidence/T-0aa4f3136d/drive_strings_verify.py",
+      "observed": "ALL CHECKS PASSED; strings all pass (124/124); no NotImplementedError in strings; no other exception types; R2 positions ok (string-bs at U+0008, bad-uni-esc at first non-hex char, unterminated at (1,9), rawstring-lf real pos); no regression over 246 earlier passing cases; all out-of-suite edge cases ok; ===VERIFY_EXIT: 0==="
+    },
+    {
+      "cmd": "python qa/evidence/T-0aa4f3136d/edge_probe.py",
+      "observed": "exit 1 - TOMLDecodeError 'multi-line strings are not allowed as quoted keys (line 1, column 1)' at the assertion on a triple-quoted key 'key' = 'v'. This is the script's own bug: it asserts a multi-line triple-quoted key parses, while the toml-test suite (invalid/key/multiline-key-01/02) and spec require it rejected. The parser is correct."
+    },
+    {
+      "cmd": "python -c <key and R2 probes>",
+      "observed": "single-line quoted keys \"key\"='v' and 'key'='x' parse; multi-line '"""key\"\"\" = 1' and \"'''key''' = 1\" raise TOMLDecodeError at (1,1); unterminated string error at (1,9). All correct."
+    }
+  ],
+  "qa_cases": [
+    {
+      "id": "QA-001",
+      "class": "AUTO",
+      "section": "GATE",
+      "test": "Main gate exits 0 and reports strings 124/124",
+      "how": "python scripts/suite_score.py",
+      "expected": "exit 0; strings 124/124; total 246/693",
+      "observed": "exit 0; strings 124/124; total 246/693",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-002",
+      "class": "AUTO",
+      "section": "GATE",
+      "test": "No-regression check for strings exits 0",
+      "how": "python scripts/suite_score.py --check strings",
+      "expected": "exit 0; strings 124/124",
+      "observed": "exit 0; strings 124/124; no regression",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-003",
+      "class": "AUTO",
+      "section": "GATE",
+      "test": "Unit tests all pass",
+      "how": "python -m pytest -q",
+      "expected": "all pass",
+      "observed": "11 passed in 0.17s",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-004",
+      "class": "AUTO",
+      "section": "strings-124",
+      "test": "Independent driver reproduces 124/124 without relying on suite_score",
+      "how": "python qa/evidence/T-0aa4f3136d/drive_strings_verify.py",
+      "expected": "ALL CHECKS PASSED; strings 124/124",
+      "observed": "ALL CHECKS PASSED; 124/124",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-005",
+      "class": "AUTO",
+      "section": "regression",
+      "test": "No case passing in any earlier history entry now fails",
+      "how": "driver regression check + python scripts/suite_score.py --check strings",
+      "expected": "0 regressions",
+      "observed": "0 regressions over 246 earlier passing cases",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-006",
+      "class": "AUTO",
+      "section": "quoted-keys",
+      "test": "Multi-line triple-quoted keys are rejected (invalid/key/multiline-key-01/02)",
+      "how": "python -c \"import tomlette; tomlette.loads('\"\"\"key\"\"\" = 1')\"",
+      "expected": "TOMLDecodeError",
+      "observed": "TOMLDecodeError 'multi-line strings are not allowed as quoted keys (line 1, column 1)' - correct",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-007",
+      "class": "AUTO",
+      "section": "quoted-keys",
+      "test": "Single-line quoted keys (basic and literal) parse",
+      "how": "python -c \"import tomlette; tomlette.loads('\"key\" = \"v\"'); tomlette.loads(\"'key' = 'v'\")\"",
+      "expected": "both parse to {key: v}",
+      "observed": "both parse correctly",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-008",
+      "class": "AUTO",
+      "section": "error-positions",
+      "test": "Every TOMLDecodeError carries a real 1-based line/col (R2 points at offending char)",
+      "how": "driver R2 checks + direct probes",
+      "expected": "unterminated string at (1,9); bad-uni-esc at first non-hex char; 3+ quotes at real pos",
+      "observed": "all real 1-based positions, correct",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-009",
+      "class": "AUTO",
+      "section": "not-yet-implemented",
+      "test": "Unsupported areas raise NotImplementedError, never TOMLDecodeError, never silently accepted; strings raises only TOMLDecodeError",
+      "how": "driver checks + grep parser for NotImplementedError hooks",
+      "expected": "no NotImplementedError in strings; numbers/arrays/inline-tables raise NotImplementedError",
+      "observed": "no NotImplementedError in strings; unimplemented hooks present in _parse_value",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-010",
+      "class": "AUTO",
+      "section": "no-special-casing",
+      "test": "Parser contains no test-file-name or case-id logic (rule 6)",
+      "how": "grep tomlette/_parser.py for .toml / valid/ / invalid/ / case ids",
+      "expected": "no matches",
+      "observed": "no matches (only method names like _parse_multiline_* appear)",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-011",
+      "class": "AUTO",
+      "section": "history",
+      "test": "history.json existing entries untouched; new strings entry appended",
+      "how": "python -c inspecting scores/history.json",
+      "expected": "3 entries: baseline (0, empty), lexer (87) unchanged, new strings (124/124, total 246)",
+      "observed": "baseline passed=0 empty; lexer passed=87 untouched; new strings entry 124/124 total 246 appended",
+      "ai_verdict": "PASS"
+    },
+    {
+      "id": "QA-012",
+      "class": "AUTO",
+      "section": "evidence-script-integrity",
+      "test": "Worker's auxiliary edge_probe.py passes",
+      "how": "python qa/evidence/T-0aa4f3136d/edge_probe.py",
+      "expected": "exit 0",
+      "observed": "exit 1 - line 64 asserts a triple-quoted (multi-line) key 'key' = 'v' should parse; the parser correctly rejects it. The assertion is wrong (it contradicts invalid/key/multiline-key-01/02 and the spec); the parser is right.",
+      "ai_verdict": "FAIL (script bug, not the parser)"
+    }
+  ],
+  "feedback": ""
+}

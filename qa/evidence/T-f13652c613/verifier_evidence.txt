@@ -1,0 +1,131 @@
+VERIFIER: lexer area (tomlette), independent execution, 2026-10-01
+This is the VERIFIER's own evidence (independent of the worker's evidence.txt,
+which was stale from attempt 1). All commands run in C:\Code\Personal\tomlette.
+Repo working tree clean (work committed in 48fcbad).
+
+=============================================================================
+GATE COMMANDS (all exit 0)
+=============================================================================
+$ python scripts/suite_score.py
+    lexer: 43/43  strings: 9/124  numbers: 8/95  datetimes: 9/79
+    arrays: 0/37  tables: 41/121  inline-tables: 0/40  array-tables: 0/24
+    redefinition: 6/54  spec: 3/62  error-positions: 1/14  total: 120/693   (EXIT 0)
+
+$ python scripts/suite_score.py --failures --area lexer
+    lexer: 43/43 ... total: 120/693   (EXIT 0; NO "FAIL" lines)
+
+$ python scripts/suite_score.py --check lexer
+    ...  total: 120/693   (EXIT 0)
+
+$ python -m pytest -q
+    ... 3 passed   (EXIT 0)
+
+scores/history.json now has exactly 2 entries:
+  baseline: 0/693   (lexer 0/43)
+  lexer:    120/693 (lexer 43/43)     <- worker ran --record lexer; confirmed
+No regression: baseline passing-list is empty; --check lexer (condition c) passed.
+
+=============================================================================
+INDEPENDENT CASE-LEVEL VERIFICATION (not just trusting 43/43)
+=============================================================================
+Enumerated all 43 lexer-area cases via the scorer's own _run_suite_case:
+  8  valid  -> all parsed to the EXPECTED value (scorer does type-aware
+               tagged comparison; PASS implies values matched):
+               valid/bool/bool        -> {'t': True, 'f': False}
+               valid/comment/noeol    -> {}
+               valid/comment/nonascii -> {}
+               valid/empty-{crlf, lf, nothing, space, tab} -> {}
+  35 invalid -> ALL raise TOMLDecodeError (checked exception TYPE per case).
+               0 NotImplementedError, 0 silent-parse, 0 other exception.
+               (Invalid cases pass for the RIGHT reason, per task rule 3.)
+
+=============================================================================
+THE R1 / boolean-position CONTRACT (the worker's attempt-1 defect)
+=============================================================================
+The worker's stale evidence.txt (attempt 1) reported falsey/truer as TDE at
+the TRAILING junk (col 10 / col 9) -- an R1 violation. The committed code
+(48fcbad) FIXED this by reading the full bare word and raising at the value's
+first character. VERIFIED against the REAL test file contents (keys are
+space-padded so the value sits at col 27, not col 5):
+  starting-same-false = falsey   -> TDE line=1 col=27  "expected boolean"  (27 = 'f')
+  starting-same-true  = truer    -> TDE line=1 col=27  "expected boolean"  (27 = 't')
+Synthetic ("a = ...") probes all land at col 5 (first char of value):
+  falsey truer tru fals falsify falsE trUe f t just-t just-f
+  almost-true almost-false almost-true-with-extra almost-false-with-extra
+  -> all TDE line=1 col=5.
+  true / false                     -> parsed to True / False (correct).
+  "a = true b" (R3)                 -> TDE line=1 col=10 "expected end of line"
+  "a = true"  "a = true\n"  "a = true\r\n" -> all parse OK (EOF/LF/CRLF).
+So the R1 contract (first char of value) is SATISFIED. The worker's final
+summary is accurate; the stale evidence.txt "FAIL" verdict is just un-updated.
+
+=============================================================================
+load() STRICT UTF-8 / ENCODING (task: invalid UTF-8, UTF-16, surrogates -> TDE w/ real pos)
+=============================================================================
+  leading BOM + "a = true"        -> {'a': True}        (BOM stripped; OK)
+  "a = " + BOM (in-text)         -> TDE line=1 col=5 "BOM not allowed"
+  "a = " + 0xc3 (bad utf8 mid)   -> TDE line=1 col=5 "invalid UTF-8 encoding"
+  "a = true " + 0xff (bad at end)-> TDE line=1 col=10 "invalid UTF-8 encoding"
+  UTF-16 LE w/ BOM                -> TDE line=1 col=1 "invalid UTF-8 encoding"
+  UTF-16 LE no BOM (key)          -> TDE line=1 col=2 "expected '='"
+  (surrogate code points: the check loop exists in load(); a str containing
+   a surrogate via loads() -> TDE line=1 col=5 "invalid value".)
+
+=============================================================================
+UNSUPPORTED SYNTAX -> NotImplementedError (task: never silently accepted)
+=============================================================================
+  "key = \"abc\""  -> NIE strings
+  "key = 123" "key = 1.5" "key = +1" "key = -1" -> NIE numbers
+  "key = inf" "key = nan" "key = +inf" -> NIE inf/nan
+  "key = -inf" -> NIE (digit/- branch: "numbers")
+  "key = 2024-01-01" -> NIE (numbers)   [dates deferred]
+  "key = [1,2]"      -> NIE arrays
+  "key = {}"         -> NIE inline tables
+  "[foo]"  "[[foo]]" -> NIE table headers
+None of these are silently parsed. (Top-level "[" -> NIE per parse(); top-level
+"{" or a bare non-key char -> TDE "unexpected character".)
+
+=============================================================================
+CONTROL CHARS / NEWLINES / EOL / EMPTY (the 6 lexer control cases, real positions)
+=============================================================================
+  invalid/control/bare-cr         -> TDE line=2 col=1 "bare CR not allowed" (bare CR is line-2)
+  invalid/control/bare-formfeed   -> TDE line=1 col=17 "invalid value" (FF as value)
+  invalid/control/bare-vertical-tab -> TDE line=1 col=21 "invalid value"
+  invalid/control/only-{ff,null,vt}-> TDE line=1 col=1 "unexpected character"
+  tab as whitespace ("a\t=\ttrue") -> parsed OK
+  value at EOF / +LF / +CRLF        -> parsed OK (no trailing newline required)
+  empty (nothing / space / tab / LF / CRLF) -> {}
+  comment-only (no eol)            -> {}
+
+EVERY TDE observed carries a real (line >= 1, col >= 1) position (task rule 4).
+
+=============================================================================
+NUANCE NOTED (NOT a lexer defect)
+=============================================================================
+Control chars INSIDE a comment (e.g. "#\x00\na = true") are accepted rather
+than rejected. This is correctly OUT OF SCOPE for lexer: the toml-test suite's
+control-in-comment cases (comment-null, comment-cr, comment-ff, comment-us,
+multi-*, string-*, rawstring-*, rawmulti-*) all CONTAIN A STRING VALUE and are
+assigned by scripts/suite_score.py AREA_RULES to the "strings" area, not "lexer".
+Only the 6 line-structure control cases (bare-cr, only-*, bare-formfeed,
+bare-vertical-tab) are lexer-area, and all 6 pass. Per the repo's own
+categorization, rejecting control chars in comments is the STRINGS task's job.
+The 43/43 lexer result is therefore genuine and not a false positive.
+
+=============================================================================
+VERDICT: PASS
+=============================================================================
+The lexer area (43 cases) is correctly implemented and fully verified by execution:
+  - 43/43 pass for the RIGHT reasons (valid -> exact expected values; invalid ->
+    TDE, no NIE, no silent-accept);
+  - the R1 boolean error-position contract (first char of the value) is satisfied,
+    including the falsey/truer cases the worker's attempt-1 note flagged;
+  - load() decodes strict UTF-8 and rejects invalid UTF-8 / in-text BOM /
+    UTF-16 with a real (line, col);
+  - unsupported syntax raises NotImplementedError and is never silently accepted;
+  - every TOMLDecodeError carries a real (line, col);
+  - gate commands: suite_score.py (EXIT 0), --check lexer (EXIT 0), pytest -q
+    (3 passed, EXIT 0); --record lexer appended to scores/history.json;
+  - no regression against the baseline (baseline passing-list empty).
+No protected-path files were modified (scripts/suite_score.py, tests/, etc.
+unchanged; only docs/ARCHITECTURE.md, scores/history.json, tomlette/*).

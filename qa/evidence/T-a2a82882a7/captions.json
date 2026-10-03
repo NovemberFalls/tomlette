@@ -1,0 +1,7 @@
+{
+  "01_suite_score_full.png": "Suite score showing 693/693 total pass (exit 0)",
+  "02_check_spec.png": "Check spec showing spec 62/62 (exit 0)",
+  "03_pytest_pass.png": "Pytest showing 58 passed (exit 0)",
+  "04_history_json.png": "scores/history.json latest entry with spec label, 693/693 passed",
+  "05_edge_cases.png": "Edge case test results: deep nesting, huge ints, unterminated inputs all produce TOMLDecodeError (no RecursionError/ValueError/OverflowError/other exceptions)"
+}

@@ -1,0 +1,4 @@
+{
+  "00_before_task.md": "Before-state snapshot: no showcase/ dir, no build script, no README Showcase section",
+  "99_after_task.md": "After-state snapshot: showcase files present, README link added, all checks pass"
+}
