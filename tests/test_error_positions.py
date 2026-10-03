@@ -246,6 +246,73 @@ def test_error_on_last_line_no_trailing_newline():
     assert exc.col == 5
 
 
+# ── R4: inline-table dotted-key redefinition ─────────────────────────
+
+def test_r4_inline_table_duplicate_dotted_key():
+    """'a = {x = 1, x.y = 2}' → error at col 13 (the 'x' in 'x.y').
+
+    R4: first character of the offending dotted key.
+    The key 'x.y' starts at position 13 (0-based: 12, 1-based: 13).
+    """
+    exc = _capture("a = {x = 1, x.y = 2}")
+    assert exc.line == 1
+    assert exc.col == 13
+
+
+def test_r4_inline_table_duplicate_nested_dotted_key():
+    """'a = {x.y = 1, x.y.z = 2}' → error at col 15 (the 'x' in 'x.y.z').
+
+    R4: first character of the offending dotted key.
+    """
+    exc = _capture("a = {x.y = 1, x.y.z = 2}")
+    assert exc.line == 1
+    assert exc.col == 15
+
+
+def test_r4_inline_table_dotted_into_header_table():
+    """'a = { b = {c=1}, b.d = 2 }' → error at col 18 (the 'b' in 'b.d').
+
+    R4: the 'cannot create sub-table because parent is not a table'
+    error for a dotted key in an inline table must point at the start
+    of the dotted key, not at the current cursor position after the value.
+    """
+    exc = _capture("a = { b = {c=1}, b.d = 2 }")
+    assert exc.line == 1
+    assert exc.col == 18
+
+
+def test_r4_inline_table_in_array_dotted_redefinition():
+    """'t = [1, {x = 1, x.y = 2}, 3]' → error at col 17 (the 'x' in 'x.y').
+
+    R4: first character of the offending dotted key inside an inline
+    table that is itself inside an array.
+    """
+    exc = _capture("t = [1, {x = 1, x.y = 2}, 3]")
+    assert exc.line == 1
+    assert exc.col == 17
+
+
+def test_r4_inline_table_frozen_by_dotted_key():
+    """'a = {x.y = 1}\na.x = 2' → error at col 1 (the 'a' in 'a.x').
+
+    When a dotted key creates an intermediate sub-table inside an inline
+    table, that intermediate table is NOT frozen. But the parent inline
+    table (path 'a') IS frozen, so a later dotted key trying to add to 'a'
+    via 'a.x' must raise at the first character of the dotted key 'a.x',
+    which is 'a' at col 1.
+    """
+    exc = _capture("a = {x.y = 1}\na.x = 2")
+    assert exc.line == 2
+    assert exc.col == 1
+
+
+def test_error_str_format():
+    """str(exc) must be '<msg> (line L, column C)."""
+    exc = _capture("a = 01\n")
+    expected = f"leading zero not allowed (line 1, column 5)"
+    assert str(exc) == expected, f"str format: {str(exc)!r} != {expected!r}"
+
+
 # ── Helper ───────────────────────────────────────────────────────────
 
 def _capture(toml_text: str) -> TOMLDecodeError:

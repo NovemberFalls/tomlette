@@ -376,8 +376,12 @@ class _Parser:
         # When an intermediate key points to an array-of-tables,
         # the header resolves against the LAST element of that array.
         current = result
+        intermediate_path = ""
         for i, key_part in enumerate(key_parts[:-1]):
-            intermediate_path = ".".join(key_parts[: i + 1])
+            if i == 0:
+                intermediate_path = key_part
+            else:
+                intermediate_path = f"{intermediate_path}.{key_part}"
             if key_part not in current:
                 current[key_part] = {}
                 if self._get_table_owner(intermediate_path) is None:
@@ -866,9 +870,8 @@ class _Parser:
                 self._error("expected end of line or comment")
 
     # -- value dispatcher --
-    # One clearly marked hook per value kind.  Areas are implemented
-    # incrementally; each hook raises NotImplementedError until the
-    # corresponding area is ready.
+    # One clearly marked hook per value kind.  Each hook parses a specific
+    # value type and raises TOMLDecodeError on invalid input.
 
     # ── string parsing (IMPLEMENTED) ─────────────────────────────────
 
@@ -1379,8 +1382,6 @@ class _Parser:
 
         Handles: signed/unsigned decimal int, hex, oct, bin, float
         (with fractional and/or exponent parts), and inf/nan with signs.
-
-        Date-like tokens (e.g. 1979-05-27) raise NotImplementedError.
         """
         # Record the first character of the value for R1 error positions.
         start_pos = self.pos
@@ -2269,12 +2270,14 @@ class _Parser:
                         if part not in current:
                             current[part] = {}  # Intermediate tables are NOT frozen
                         elif not isinstance(current[part], dict):
-                            self._error(
-                                "cannot create sub-table because parent is not a table"
+                            raise TOMLDecodeError(
+                                "cannot create sub-table because parent is not a table",
+                                key_line, key_col,
                             )
                         elif getattr(current[part], "_frozen", False):
-                            self._error(
-                                "cannot extend inline table with dotted key"
+                            raise TOMLDecodeError(
+                                "cannot extend inline table with dotted key",
+                                key_line, key_col,
                             )
                         current = current[part]
     
@@ -2362,7 +2365,6 @@ class _Parser:
         Raises ``TOMLDecodeError`` for leading / double commas,
         missing separators, missing closing bracket, and junk after
         the closing bracket (the last is handled by the caller).
-        Raises ``NotImplementedError`` for inline tables (``{``).
         """
         # Nesting-depth guard: error is raised at the opening '['.
         if self._nesting_depth >= self._MAX_NESTING:
@@ -2447,9 +2449,8 @@ class _Parser:
             self._nesting_depth -= 1
 
     # -- value dispatcher --
-    # One clearly marked hook per value kind.  Areas are implemented
-    # incrementally; each hook raises NotImplementedError until the
-    # corresponding area is ready.
+    # One clearly marked hook per value kind.  Each hook parses a specific
+    # value type and raises TOMLDecodeError on invalid input.
 
     def _parse_value(self, inline_path: str | None = None):
         """Dispatch to the appropriate value parser.
