@@ -62,3 +62,12 @@ Current score: **693 / 693** (all test cases pass).
 ## Showcase
 
 See [showcase/SUMMARY.md](showcase/SUMMARY.md) for the progress chart and per-area breakdown.
+
+## How it was built
+
+tomlette was built in 13 steps by [Plexar Framework](https://github.com/NovemberFalls/plexar-framework). A local model (Qwen3.6-35B-A3B) wrote the code, a second local model (Ternary-Bonsai-2-27B) and Claude Opus reviewed every step, and Claude finished the one step the local models could not.
+
+- [showcase/SUMMARY.md](showcase/SUMMARY.md): the score, charted from 0 to 693 across the steps.
+- [showcase/BUILD.md](showcase/BUILD.md): the full record from the framework's logs: the goal as typed, every step's check, every reviewer verdict including the rejections, and the raw log.
+
+![progress](showcase/progress.svg)
