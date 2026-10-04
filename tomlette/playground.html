@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tomlette playground</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #1a1a1a; background: #f5f5f5; padding: 24px; min-height: 100vh;
+  }
+  h1 { font-size: 1.5rem; margin-bottom: 8px; }
+  .description { font-size: 0.95rem; color: #555; margin-bottom: 20px; line-height: 1.5; }
+  .panels { display: flex; gap: 16px; margin-bottom: 16px; }
+  .panel { flex: 1; min-width: 0; }
+  .panel-label { font-weight: 600; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: #666; margin-bottom: 4px; }
+  #source {
+    width: 100%; min-height: 300px; font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.9rem; line-height: 1.5; padding: 12px; border: 1px solid #ccc;
+    border-radius: 4px; resize: vertical; background: #fff; tab-size: 4;
+  }
+  #source:focus { outline: none; border-color: #0066cc; box-shadow: 0 0 0 2px rgba(0,102,204,0.15); }
+  #result {
+    width: 100%; min-height: 300px; font-family: "Consolas", "Courier New", monospace;
+    font-size: 0.9rem; line-height: 1.5; padding: 12px; border: 1px solid #ccc;
+    border-radius: 4px; background: #fff; white-space: pre-wrap; word-wrap: break-word; overflow: auto;
+  }
+  #status {
+    font-family: "Consolas", "Courier New", monospace; font-size: 0.85rem;
+    padding: 8px 12px; border-top: 1px solid #ccc; cursor: default; user-select: none;
+  }
+  #status.valid { color: #155724; background: #d4edda; }
+  #status.invalid { color: #721c24; background: #f8d7da; }
+  .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+  .button-row button, #run-suite {
+    padding: 6px 14px; font-size: 0.85rem; border: 1px solid #aaa; border-radius: 4px;
+    background: #fff; cursor: pointer; white-space: nowrap;
+  }
+  .button-row button:hover, #run-suite:hover { background: #e8e8e8; }
+  #run-suite { font-weight: 600; border-color: #0066cc; color: #0066cc; }
+  #run-suite:hover { background: #0066cc; color: #fff; }
+  #suite { font-size: 0.9rem; padding: 8px 12px; border-radius: 4px; }
+  #suite.pass { color: #155724; background: #d4edda; }
+  #suite.fail { color: #721c24; background: #f8d7da; }
+  #suite.info { color: #004085; background: #cce5ff; }
+  .error-mark { border-left: 4px solid #f44336; background: #fff0f0; padding: 8px 12px; margin-bottom: 8px; border-radius: 4px; font-size: 0.85rem; color: #721c24; display: none; }
+  @media (max-width: 700px) { .panels { flex-direction: column; } }
+</style>
+</head>
+<body>
+
+<h1>tomlette playground</h1>
+<p class="description">TOML is a simple format for configuration files, used for example by Python&#8217;s pyproject.toml and Rust&#8217;s Cargo.toml.</p>
+
+<div class="error-mark" id="errorMark"></div>
+
+<div class="panels">
+  <div class="panel">
+    <div class="panel-label">Source</div>
+    <textarea id="source" spellcheck="false"></textarea>
+  </div>
+  <div class="panel">
+    <div class="panel-label">Result</div>
+    <div id="result"></div>
+    <div id="status" class="valid"></div>
+  </div>
+</div>
+
+<div class="button-row" id="example-buttons"></div>
+
+<button id="run-suite">Run the 693 official tests</button>
+<div id="suite"></div>
+
+<script>
+(function() {
+  "use strict";
+
+  var sourceEl   = document.getElementById("source");
+  var resultEl   = document.getElementById("result");
+  var statusEl   = document.getElementById("status");
+  var errorMark  = document.getElementById("errorMark");
+  var btnRow     = document.getElementById("example-buttons");
+  var suiteBtn   = document.getElementById("run-suite");
+  var suiteEl    = document.getElementById("suite");
+
+  /* ------------------------------------------------------------------ */
+  /*  Debounced parsing                                                  */
+  /* ------------------------------------------------------------------ */
+  var debounceTimer = null;
+  var lastError     = null;
+
+  function setStatus(valid, text) {
+    statusEl.textContent = text || "";
+    statusEl.className = valid ? "valid" : "invalid";
+    errorMark.style.display = "none";
+  }
+
+  function parseNow() {
+    var src = sourceEl.value;
+
+    /* Clear any previous error markers */
+    sourceEl.title = "";
+
+    if (!src.trim()) {
+      resultEl.textContent = "";
+      setStatus(true, "Valid TOML");
+      lastError = null;
+      return;
+    }
+
+    fetch("/parse", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: src
+    }).then(function(resp) {
+      if (resp.ok) {
+        return resp.json();
+      } else {
+        return resp.json().then(function(err) {
+          err._raw = true;
+          throw err;
+        });
+      }
+    }).then(function(data) {
+      if (data && data._raw) {
+        lastError = { line: data.line, col: data.col, message: data.msg || data.error };
+        showResultError(lastError);
+      } else {
+        lastError = null;
+        resultEl.textContent = JSON.stringify(data.value, null, 2);
+        setStatus(true, "Valid TOML");
+      }
+    }).catch(function(err) {
+      if (!err || !err._raw) return;
+      lastError = { line: err.line, col: err.col, message: err.msg || err.error };
+      showResultError(lastError);
+    });
+  }
+
+  function showResultError(err) {
+    var srcLines = sourceEl.value.split("\n");
+    var line = srcLines[(err.line || 1) - 1] || "";
+    var col  = err.col || 1;
+
+    var marker = " ".repeat(col - 1) + "^";
+    var display = "Line " + err.line + ", column " + col + ":\n" +
+                  line + "\n" +
+                  marker + "\n" +
+                  err.message;
+
+    resultEl.textContent = display;
+    setStatus(false, "Line " + err.line + ", column " + col + ": " + err.message);
+
+    errorMark.style.display = "block";
+    errorMark.textContent = "Line " + err.line + ", column " + err.col + ": " + err.message;
+  }
+
+  function scheduleParse() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(parseNow, 200);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Click-on-status-line -> select offending character in textarea    */
+  /* ------------------------------------------------------------------ */
+  statusEl.addEventListener("click", function() {
+    if (!lastError) return;
+    var pos = lineColToIndex(sourceEl.value, lastError.line, lastError.col);
+    sourceEl.setSelectionRange(pos, pos);
+    sourceEl.focus();
+  });
+
+  function lineColToIndex(text, line, col) {
+    var idx = 0, currentLine = 1;
+    while (idx < text.length) {
+      if (currentLine === line) {
+        var c = text[idx];
+        if (c === "\r" && idx + 1 < text.length && text[idx + 1] === "\n") { idx += 2; continue; }
+        if (c === "\n") { idx += 1; break; }
+        idx += 1; col -= 1;
+        if (col <= 0) return idx - 1;
+      } else {
+        var ch = text[idx];
+        if (ch === "\r" && idx + 1 < text.length && text[idx + 1] === "\n") { idx += 2; currentLine += 1; continue; }
+        if (ch === "\n") { idx += 1; currentLine += 1; continue; }
+        idx += 1;
+      }
+    }
+    return idx;
+  }
+
+  sourceEl.addEventListener("input", scheduleParse);
+
+  /* ------------------------------------------------------------------ */
+  /*  Load examples from GET /examples                                   */
+  /* ------------------------------------------------------------------ */
+  function loadExamples() {
+    fetch("/examples").then(function(resp) {
+      if (!resp.ok) return;
+      return resp.json();
+    }).then(function(examples) {
+      if (!examples || !examples.length) return;
+      // Load first example into the textarea
+      sourceEl.value = examples[0].toml || "";
+      scheduleParse();
+      // Create buttons for all examples
+      examples.forEach(function(ex) {
+        var btn = document.createElement("button");
+        btn.textContent = ex.name || "Unnamed";
+        btn.addEventListener("click", function() {
+          sourceEl.value = ex.toml || "";
+          scheduleParse();
+        });
+        btnRow.appendChild(btn);
+      });
+    }).catch(function() {});
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  Run the suite                                                      */
+  /* ------------------------------------------------------------------ */
+  suiteBtn.addEventListener("click", function() {
+    suiteEl.textContent = "Running...";
+    suiteEl.className = "info";
+
+    fetch("/suite").then(function(resp) {
+      if (!resp.ok) throw new Error("not found");
+      return resp.json();
+    }).then(function(data) {
+      if (data === null || data === undefined) {
+        suiteEl.textContent = "The test suite is not included in this copy";
+        suiteEl.className = "info";
+      } else if (typeof data === "object" && "passed" in data) {
+        var passed = data.passed;
+        var total  = data.total || passed;
+        suiteEl.textContent = passed + " / " + total + " official tests pass";
+        suiteEl.className = (passed === total) ? "pass" : "fail";
+      } else {
+        suiteEl.textContent = "The test suite is not included in this copy";
+        suiteEl.className = "info";
+      }
+    }).catch(function() {
+      suiteEl.textContent = "The test suite is not included in this copy";
+      suiteEl.className = "info";
+    });
+  });
+
+  /* ------------------------------------------------------------------ */
+  /*  Init                                                               */
+  /* ------------------------------------------------------------------ */
+  loadExamples();
+  setStatus(true, "Valid TOML");
+})();
+</script>
+
+</body>
+</html>

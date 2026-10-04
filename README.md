@@ -4,6 +4,26 @@ A TOML 1.0.0 parser in pure Python (standard library only, no external
 dependencies), checked against the official [toml-test](https://github.com/toml-lang/toml-test)
 suite.
 
+## Try it
+
+Parse a TOML file and print the result as JSON:
+
+```bash
+python -m tomlette FILE
+```
+
+Parse TOML from standard input:
+
+```bash
+python -m tomlette -
+```
+
+Start a local playground server for interactive testing:
+
+```bash
+python -m tomlette playground
+```
+
 ## Usage
 
 ```python

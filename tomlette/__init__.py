@@ -5,7 +5,9 @@ from __future__ import annotations
 from ._parser import TOMLDecodeError, _Parser, _index_to_line_col
 
 # _index_to_line_col is part of the internal API used for error positions
-__all__ = ["loads", "load", "TOMLDecodeError"]
+from ._json import to_jsonable  # noqa: E402, F401
+
+__all__ = ["loads", "load", "TOMLDecodeError", "to_jsonable"]
 
 
 def load(fp) -> dict:

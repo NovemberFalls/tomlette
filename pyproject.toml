@@ -11,3 +11,6 @@ dependencies = []
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 norecursedirs = ["toml-test"]
+
+[tool.setuptools.package-data]
+tomlette = ["playground.html"]
