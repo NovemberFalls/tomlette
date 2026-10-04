@@ -1,6 +1,6 @@
 import sys, json, subprocess
 
-repo = r"C:\Users\lenbo\AppData\Local\plexar-agents\worktrees\tomlette\T-a2a82882a7"
+repo = r"<step worktree>"
 
 # Run all three gates
 gates = [

@@ -1,14 +1,14 @@
 import subprocess, sys, json
 
 def run(cmd):
-    p = subprocess.run(cmd, shell=True, cwd=r'C:\Users\lenbo\AppData\Local\plexar-agents\worktrees\tomlette\T-a2a82882a7', capture_output=True, text=True)
+    p = subprocess.run(cmd, shell=True, cwd=r'<step worktree>', capture_output=True, text=True)
     return p
 
 r1 = run('python scripts/suite_score.py')
 r2 = run('python scripts/suite_score.py --check spec')
 r3 = run('python -m pytest -q')
 
-with open(r'C:\Users\lenbo\AppData\Local\plexar-agents\worktrees\tomlette\T-a2a82882a7\qa\evidence\T-a2a82882a7\runlog.json', 'w') as f:
+with open(r'<step worktree>\qa\evidence\T-a2a82882a7\runlog.json', 'w') as f:
     json.dump({
         'suite_score': {'exit': r1.returncode, 'out': r1.stdout, 'err': r1.stderr},
         'check_spec': {'exit': r2.returncode, 'out': r2.stdout, 'err': r2.stderr},
