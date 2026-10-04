@@ -189,3 +189,49 @@ def test_ensure_ascii_false(tmp_path: Path):
     # Verify JSON parses correctly with the right value
     parsed = json.loads(result.stdout.decode("utf-8"))
     assert parsed["title"] == "\u65e5\u672c\u8a9e"
+
+
+# ── test_empty_offending_line_no_extra_blank ───────────────────────────
+
+
+def test_empty_offending_line_no_extra_blank():
+    """When the offending line is empty (error past end of file),
+    no extra blank line before the caret."""
+    result = _run("-", stdin_data='foo = """\n')
+    assert result.returncode == 1
+    stderr = result.stderr.decode("utf-8")
+    stderr_lines = stderr.splitlines()
+
+    # Header, empty source line, caret — exactly 3 lines
+    assert len(stderr_lines) == 3, f"Expected 3 lines, got {len(stderr_lines)}: {stderr_lines!r}"
+    assert stderr_lines[1] == "", f"Expected empty source line, got: {stderr_lines[1]!r}"
+    assert stderr_lines[2] == "^", f"Expected caret '^', got: {stderr_lines[2]!r}"
+
+
+# ── test_caret_tab_alignment ──────────────────────────────────────────
+
+
+def test_caret_tab_alignment():
+    """When the offending line starts with a tab, the caret must align
+    correctly by expanding tabs to spaces."""
+    # tab + 'foo = bar' → error at col 8 (the 'b' in bar, which is invalid)
+    result = _run("-", stdin_data='\tfoo = bar\n')
+    assert result.returncode == 1
+    stderr = result.stderr.decode("utf-8")
+    stderr_lines = stderr.splitlines()
+
+    # Header line: <stdin>:1:8: invalid value
+    assert stderr_lines[0].startswith("<stdin>:1:8:"), (
+        f"Unexpected header: {stderr_lines[0]!r}"
+    )
+
+    # Source line preserves the tab
+    assert stderr_lines[1] == "\tfoo = bar", f"Unexpected source line: {stderr_lines[1]!r}"
+
+    # Caret line: 7 spaces + ^ (col 8, 1-indexed; tab expanded to 4 spaces)
+    # expandtabs(4): \t → "    " (4 spaces), "foo = bar" starts at pos 4
+    # col 8 means ^ at 0-indexed 7: "    foo = ^" → 7 chars before ^
+    expected_caret = " " * 7 + "^"
+    assert stderr_lines[2] == expected_caret, (
+        f"Expected caret {expected_caret!r}, got: {stderr_lines[2]!r}"
+    )

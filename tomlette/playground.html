@@ -207,17 +207,13 @@
       if (!resp.ok) throw new Error("not found");
       return resp.json();
     }).then(function(data) {
-      if (data === null || data === undefined) {
+      if (data === null || data === undefined ||
+          data.passed === null || data.total === null) {
         suiteEl.textContent = "The test suite is not included in this copy";
         suiteEl.className = "info";
-      } else if (typeof data === "object" && "passed" in data) {
-        var passed = data.passed;
-        var total  = data.total || passed;
-        suiteEl.textContent = passed + " / " + total + " official tests pass";
-        suiteEl.className = (passed === total) ? "pass" : "fail";
       } else {
-        suiteEl.textContent = "The test suite is not included in this copy";
-        suiteEl.className = "info";
+        suiteEl.textContent = data.passed + " / " + data.total + " official tests pass";
+        suiteEl.className = (data.passed === data.total) ? "pass" : "fail";
       }
     }).catch(function() {
       suiteEl.textContent = "The test suite is not included in this copy";

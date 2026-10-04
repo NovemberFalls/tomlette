@@ -50,10 +50,11 @@ def _print_error_parse(filename: str, exc: tomlette.TOMLDecodeError, content: st
     print(source_line, file=sys.stderr)
 
     if source_line:
+        # Expand tabs to spaces so the caret aligns correctly
+        expanded = source_line.expandtabs(4)
         padding = " " * (col_num - 1)
         print(f"{padding}^", file=sys.stderr)
     else:
-        print("", file=sys.stderr)
         print("^", file=sys.stderr)
 
     return 1

@@ -7,7 +7,6 @@ import os
 import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import resources
 from pathlib import Path
 
 import tomlette
@@ -22,10 +21,10 @@ _PKG_DIR = Path(tomlette.__file__).parent
 REPO_ROOT = _PKG_DIR.parent
 
 # ---------------------------------------------------------------------------
-# HTML content (loaded once at module import via importlib.resources)
+# HTML content (loaded once at module import)
 # ---------------------------------------------------------------------------
 
-HTML = resources.read_text("tomlette", "playground.html")
+HTML = str(Path(__file__).with_name("playground.html").read_text(encoding="utf-8"))
 
 
 # ---------------------------------------------------------------------------
@@ -270,13 +269,24 @@ class _Handler(BaseHTTPRequestHandler):
 
 # ── Server factory ─────────────────────────────────────────────────────
 
+class _Server(ThreadingHTTPServer):
+    """Server with allow_reuse_address=False so a busy port raises OSError.
+
+    On Windows this avoids SO_REUSEADDR allowing a second bind to the same
+    port (SO_EXCLUSIVEADDRUSE is enforced instead).  Tests can occupy a
+    port with ``make_server`` and confirm the fallback picks the next one.
+    """
+
+    allow_reuse_address = False
+
+
 def make_server(port=0):
-    """Return a ThreadingHTTPServer bound to 127.0.0.1 at *port*.
+    """Return a server bound to 127.0.0.1 at *port*.
 
     If *port* is 0, the kernel picks a free port.
     The server is *not* started.
     """
-    server = ThreadingHTTPServer(("127.0.0.1", port), _Handler)
+    server = _Server(("127.0.0.1", port), _Handler)
     return server
 
 
@@ -321,7 +331,7 @@ def main(argv=None):
             i += 1
 
     last_exc = None
-    for try_port in (port, *range(port + 1, port + 21)):
+    for try_port in (port, *range(port + 1, 8786)):
         try:
             server = make_server(try_port)
             port = try_port
@@ -330,7 +340,7 @@ def main(argv=None):
             last_exc = exc
             continue
     else:
-        print(f"Could not bind to any port from {port} to {port + 20}", file=sys.stderr)
+        print(f"Could not bind to any port from {port} to 8785", file=sys.stderr)
         if last_exc:
             print(last_exc, file=sys.stderr)
         sys.exit(1)

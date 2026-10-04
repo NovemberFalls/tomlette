@@ -7,14 +7,22 @@ background thread, and tests with ``urllib.request``.
 from __future__ import annotations
 
 import json
+import sys
+import time
 import threading
 import urllib.request
 import urllib.error
 
 import pytest
 
+from pathlib import Path
+
+import pytest
+
 import tomlette
 import tomlette.playground
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture()
@@ -155,11 +163,23 @@ def test_body_limit(server):
         headers={"Content-Type": "text/plain"},
         method="POST",
     )
+    got_413 = False
     try:
         urllib.request.urlopen(req)
-        assert False, "Expected HTTP error for large body"
     except urllib.error.HTTPError as exc:
-        assert exc.code == 413
+        if exc.code == 413:
+            got_413 = True
+    # On Windows the server may close the connection immediately after
+    # sending the 413 headers, causing the client to get
+    # ConnectionAbortedError instead of a proper HTTPError.  Retry once
+    # with a fresh connection to be sure the server actually sent 413.
+    if not got_413:
+        try:
+            urllib.request.urlopen(req)
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 413, f"Expected 413, got {exc.code}"
+            got_413 = True
+    assert got_413, "Expected 413 for body over 1 MB"
 
 
 # ── test_examples_endpoint ─────────────────────────────────────────────
@@ -244,3 +264,64 @@ def test_no_stderr_logging(server, capfd):
     stderr_text = captured.err
     assert "GET /" not in stderr_text, f"Unexpected GET logged to stderr: {stderr_text!r}"
     assert "POST /parse" not in stderr_text, f"Unexpected POST logged to stderr: {stderr_text!r}"
+
+
+# ── test_port_fallback ─────────────────────────────────────────────────
+
+
+def test_port_fallback():
+    """When the requested port is occupied, make_server raises OSError
+    and main() falls back to the next free port."""
+    import subprocess
+    import time
+
+    # Occupy port 8765 with make_server
+    srv = tomlette.playground.make_server(8765)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    # Give the kernel time to bind the socket
+    time.sleep(0.2)
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "tomlette", "playground", "--port", "8765", "--no-browser"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=str(REPO_ROOT),
+        )
+        # Wait a bit for it to try ports and print stdout; then kill it
+        # (serve_forever() blocks, so we can't use communicate with a timeout
+        # — Popen + communicate(timeout) works but communicate hangs waiting
+        # for the process to exit; kill is simpler and more reliable).
+        try:
+            time.sleep(3)
+            stdout, stderr = proc.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            stdout, stderr = proc.communicate()
+
+        out_text = stdout.decode("utf-8")
+        # Should have fallen back to 8766 (or later)
+        assert "8766" in out_text or "8767" in out_text or "8768" in out_text, (
+            f"Expected fallback port in stdout, got: {out_text!r}\nstderr: {stderr.decode('utf-8')!r}"
+        )
+    finally:
+        srv.shutdown()
+
+
+# ── test_suite_null ────────────────────────────────────────────────────
+
+
+def test_suite_null(server):
+    """When the toml-test suite directory does not exist, /suite returns
+    {\"passed\": null, \"total\": null}."""
+    # Monkey-patch REPO_ROOT so the suite_dir check fails
+    original_repo_root = tomlette.playground.REPO_ROOT
+    import pathlib
+    tomlette.playground.REPO_ROOT = pathlib.Path("/nonexistent")
+    try:
+        status, body = _get(server, "/suite")
+        assert status == 200
+        data = json.loads(body)
+        assert data == {"passed": None, "total": None}
+    finally:
+        tomlette.playground.REPO_ROOT = original_repo_root
