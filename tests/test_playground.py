@@ -13,6 +13,7 @@ import urllib.error
 
 import pytest
 
+import tomlette
 import tomlette.playground
 
 
@@ -71,6 +72,11 @@ def test_get_root_returns_html(server):
     assert "http://" not in html, "HTML contains external http:// URL"
     assert "https://" not in html, "HTML contains external https:// URL"
 
+    # Verify the page checks data.ok (not resp.ok) for error handling
+    assert "data.ok" in html, "Page should check data.ok for parse result"
+    # Verify the page sets data-example attribute on buttons
+    assert "data-example" in html, "Page should set data-example on example buttons"
+
 
 # ── test_parse_success ─────────────────────────────────────────────────
 
@@ -101,6 +107,25 @@ def test_parse_error(server):
     assert isinstance(data["col"], int)
     assert data["line"] > 0
     assert data["col"] > 0
+
+
+# ── test_broken_on_purpose_exact_error_position ────────────────────────
+
+
+def test_broken_on_purpose_exact_error_position(server):
+    """POST /parse with the 'Broken on purpose' example, verify the
+    error lands on line 2 (a real line), not a blank trailing line."""
+    broken_toml = tomlette.playground.EXAMPLE_BROKEN
+    status, body = _post(server, "/parse", broken_toml.encode("utf-8"))
+    assert status == 200
+    data = json.loads(body)
+    assert data["ok"] is False
+    # Error must be on line 2 (a real line with content), not line 3
+    assert data["line"] == 2, (
+        f"Expected error on line 2 (real line), got line {data['line']}"
+    )
+    assert data["col"] > 0, "Expected col > 0"
+    assert "msg" in data and len(data["msg"]) > 0
 
 
 # ── test_invalid_utf8 ──────────────────────────────────────────────────

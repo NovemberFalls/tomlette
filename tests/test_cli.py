@@ -10,7 +10,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -47,26 +46,20 @@ def _run(*args, stdin_data: str | None = None) -> subprocess.CompletedProcess:
 # ── test_parse_file ────────────────────────────────────────────────────
 
 
-def test_parse_file():
+def test_parse_file(tmp_path: Path):
     """Parse a valid TOML file, check stdout is JSON with indent 2, exit 0."""
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".toml", delete=False, dir=str(REPO_ROOT)
-    ) as f:
-        f.write('foo = "bar"')
-        path = f.name
+    toml_file = tmp_path / "test.toml"
+    toml_file.write_text('foo = "bar"')
 
-    try:
-        result = _run(path)
-        assert result.returncode == 0
-        output = result.stdout.decode("utf-8")
-        # Verify indent 2 (each line with content has 2-space indentation)
-        lines = output.strip().splitlines()
-        assert len(lines) == 3  # {, "foo": "bar", }
-        # Verify JSON output matches expected
-        parsed = json.loads(output)
-        assert parsed == {"foo": "bar"}
-    finally:
-        Path(path).unlink(missing_ok=True)
+    result = _run(str(toml_file))
+    assert result.returncode == 0
+    output = result.stdout.decode("utf-8")
+    # Verify indent 2 (each line with content has 2-space indentation)
+    lines = output.strip().splitlines()
+    assert len(lines) == 3  # {, "foo": "bar", }
+    # Verify JSON output matches expected
+    parsed = json.loads(output)
+    assert parsed == {"foo": "bar"}
 
 
 # ── test_parse_stdin ───────────────────────────────────────────────────
@@ -83,90 +76,89 @@ def test_parse_stdin():
 # ── test_datetime_conversion ───────────────────────────────────────────
 
 
-def test_datetime_conversion():
-    """Parse a TOML file with a datetime value, verify ISO string in JSON."""
-    toml_text = 'created = 2024-01-15T10:30:00Z\nlocal_dt = 2024-06-01T12:00:00\nlocal_date = 2024-03-15\nlocal_time = 08:30:00\n'
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".toml", delete=False, dir=str(REPO_ROOT)
-    ) as f:
-        f.write(toml_text)
-        path = f.name
+def test_datetime_conversion(tmp_path: Path):
+    """Parse a TOML file with datetime values, verify exact ISO strings."""
+    toml_text = (
+        'created = 2024-01-15T10:30:00Z\n'
+        'local_dt = 2024-06-01T12:00:00\n'
+        'local_date = 2024-03-15\n'
+        'local_time = 08:30:00\n'
+    )
+    toml_file = tmp_path / "test.toml"
+    toml_file.write_text(toml_text, encoding="utf-8")
 
-    try:
-        result = _run(path)
-        assert result.returncode == 0
-        parsed = json.loads(result.stdout.decode("utf-8"))
-        # datetime with timezone -> isoformat with Z replaced by +00:00
-        assert "T" in parsed["created"]
-        assert "T" in parsed["local_dt"]
-        # date -> isoformat YYYY-MM-DD
-        assert parsed["local_date"] == "2024-03-15"
-        # time -> isoformat HH:MM:SS
-        assert parsed["local_time"] == "08:30:00"
-    finally:
-        Path(path).unlink(missing_ok=True)
+    result = _run(str(toml_file))
+    assert result.returncode == 0
+    parsed = json.loads(result.stdout.decode("utf-8"))
+    # UTC datetime -> isoformat with +00:00 offset
+    assert parsed["created"] == "2024-01-15T10:30:00+00:00"
+    # Local datetime -> isoformat without offset
+    assert parsed["local_dt"] == "2024-06-01T12:00:00"
+    # date -> isoformat YYYY-MM-DD
+    assert parsed["local_date"] == "2024-03-15"
+    # time -> isoformat HH:MM:SS
+    assert parsed["local_time"] == "08:30:00"
 
 
 # ── test_inf_nan_conversion ────────────────────────────────────────────
 
 
-def test_inf_nan_conversion():
+def test_inf_nan_conversion(tmp_path: Path):
     """Parse TOML with inf, -inf, nan, verify string conversion."""
     toml_text = 'pos_inf = inf\nneg_inf = -inf\nmy_nan = nan\n'
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".toml", delete=False, dir=str(REPO_ROOT)
-    ) as f:
-        f.write(toml_text)
-        path = f.name
+    toml_file = tmp_path / "test.toml"
+    toml_file.write_text(toml_text, encoding="utf-8")
 
-    try:
-        result = _run(path)
-        assert result.returncode == 0
-        parsed = json.loads(result.stdout.decode("utf-8"))
-        assert parsed["pos_inf"] == "inf"
-        assert parsed["neg_inf"] == "-inf"
-        assert parsed["my_nan"] == "nan"
-    finally:
-        Path(path).unlink(missing_ok=True)
+    result = _run(str(toml_file))
+    assert result.returncode == 0
+    parsed = json.loads(result.stdout.decode("utf-8"))
+    assert parsed["pos_inf"] == "inf"
+    assert parsed["neg_inf"] == "-inf"
+    assert parsed["my_nan"] == "nan"
 
 
-# ── test_toml_error_format ─────────────────────────────────────────────
+# ── test_broken_on_purpose_error_format ────────────────────────────────
 
 
-def test_toml_error_format():
-    """Parse a TOML file with an error, verify stderr format, exit 1."""
-    toml_text = "a = 01\n"
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".toml", delete=False, dir=str(REPO_ROOT),
-        encoding="utf-8",
-    ) as f:
-        f.write(toml_text)
-        path = f.name
+def test_broken_on_purpose_error_format(tmp_path: Path):
+    """Parse the 'Broken on purpose' example, verify exact error format
+    and exit code 1.  The error should be on line 2 (a real line), not
+    a blank trailing line."""
+    toml_text = 'good = "first line"\nfoo = = 42\n'
+    toml_file = tmp_path / "broken.toml"
+    toml_file.write_text(toml_text, encoding="utf-8")
 
-    try:
-        result = _run(path)
-        assert result.returncode == 1
-        stderr = result.stderr.decode("utf-8")
+    result = _run(str(toml_file))
+    assert result.returncode == 1
+    stderr = result.stderr.decode("utf-8")
+    lines = stderr.splitlines()
 
-        # Verify FILE:LINE:COL: MESSAGE pattern exists on first line
-        lines = stderr.splitlines()
-        assert re.search(r"\d+:\d+:", lines[0]), f"Expected FILE:LINE:COL: pattern in: {lines[0]}"
+    # First line must match FILE:LINE:COL: MESSAGE pattern
+    assert re.search(r"broken\.toml:\d+:\d+:", lines[0]), (
+        f"Expected FILE:LINE:COL: pattern in first line: {lines[0]!r}"
+    )
 
-        # Find the source line ("a = 01")
-        found_source = any("a = 01" in line for line in lines)
-        assert found_source, f"Missing source line in stderr:\n{stderr}"
+    # Second line must be the offending source line "foo = = 42"
+    assert lines[1] == "foo = = 42", f"Expected source line, got: {lines[1]!r}"
 
-        # Find the caret line with ^ under column 5
-        found_caret = False
-        for line in lines:
-            stripped = line.rstrip("^")
-            if line.rstrip() == stripped + "^":
-                if len(stripped) == 4:  # col 5 -> 4 spaces before ^
-                    found_caret = True
-                    break
-        assert found_caret, f"Missing caret line in stderr:\n{stderr}"
-    finally:
-        Path(path).unlink(missing_ok=True)
+    # Third line must be the caret line with ^ at the correct column
+    # The ^ should appear after spaces matching the column position
+    # Extract column from the first line (broken.toml:LINE:COL: msg)
+    col_match = re.search(r"broken\.toml:\d+:(\d+):", lines[0])
+    assert col_match, f"Could not extract column from: {lines[0]!r}"
+    col = int(col_match.group(1))
+
+    # The caret line should have exactly (col - 1) spaces then ^
+    caret_line = lines[2]
+    assert caret_line == " " * (col - 1) + "^", (
+        f"Expected caret line with {col - 1} spaces + '^', got: {caret_line!r}"
+    )
+
+    # The ^ should be at the correct column (1-indexed)
+    caret_pos = caret_line.index("^")
+    assert caret_pos + 1 == col, (
+        f"Expected ^ at position {col} (1-indexed), got position {caret_pos + 1}"
+    )
 
 
 # ── test_file_not_found ────────────────────────────────────────────────
@@ -186,21 +178,14 @@ def test_file_not_found():
 # ── test_ensure_ascii_false ────────────────────────────────────────────
 
 
-def test_ensure_ascii_false():
+def test_ensure_ascii_false(tmp_path: Path):
     """Verify non-ASCII characters in values are output as-is."""
     toml_text = 'title = "\u65e5\u672c\u8a9e"\n'
-    with tempfile.NamedTemporaryFile(
-        mode="w", suffix=".toml", delete=False, dir=str(REPO_ROOT),
-        encoding="utf-8",
-    ) as f:
-        f.write(toml_text)
-        path = f.name
+    toml_file = tmp_path / "test.toml"
+    toml_file.write_text(toml_text, encoding="utf-8")
 
-    try:
-        result = _run(path)
-        assert result.returncode == 0
-        # Verify JSON parses correctly with the right value
-        parsed = json.loads(result.stdout.decode("utf-8"))
-        assert parsed["title"] == "\u65e5\u672c\u8a9e"
-    finally:
-        Path(path).unlink(missing_ok=True)
+    result = _run(str(toml_file))
+    assert result.returncode == 0
+    # Verify JSON parses correctly with the right value
+    parsed = json.loads(result.stdout.decode("utf-8"))
+    assert parsed["title"] == "\u65e5\u672c\u8a9e"

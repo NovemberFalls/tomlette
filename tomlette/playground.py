@@ -63,6 +63,7 @@ port = 8080
 max_connections = 1000
 enable_ssl = true
 timeout = 30.5
+location = { city = "Toronto", country = "CA" }
 
 [server.database]
 url = "postgres://localhost:5432/db"
@@ -70,6 +71,7 @@ pool_size = 10
 
 [server.scheduler]
 start = 2024-01-01T00:00:00Z
+daily = 2024-06-15
 """
 
 EXAMPLE_EVERY_TYPE = """\
@@ -114,7 +116,7 @@ name = "second"
 
 EXAMPLE_BROKEN = """\
 good = "first line"
-missing_bracket = [ 1, 2, 3
+foo = = 42
 """
 
 EXAMPLES = [

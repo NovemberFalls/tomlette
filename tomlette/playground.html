@@ -28,7 +28,7 @@
   }
   #status {
     font-family: "Consolas", "Courier New", monospace; font-size: 0.85rem;
-    padding: 8px 12px; border-top: 1px solid #ccc; cursor: default; user-select: none;
+    padding: 8px 12px; cursor: default; user-select: none;
   }
   #status.valid { color: #155724; background: #d4edda; }
   #status.invalid { color: #721c24; background: #f8d7da; }
@@ -44,7 +44,6 @@
   #suite.pass { color: #155724; background: #d4edda; }
   #suite.fail { color: #721c24; background: #f8d7da; }
   #suite.info { color: #004085; background: #cce5ff; }
-  .error-mark { border-left: 4px solid #f44336; background: #fff0f0; padding: 8px 12px; margin-bottom: 8px; border-radius: 4px; font-size: 0.85rem; color: #721c24; display: none; }
   @media (max-width: 700px) { .panels { flex-direction: column; } }
 </style>
 </head>
@@ -52,8 +51,6 @@
 
 <h1>tomlette playground</h1>
 <p class="description">TOML is a simple format for configuration files, used for example by Python&#8217;s pyproject.toml and Rust&#8217;s Cargo.toml.</p>
-
-<div class="error-mark" id="errorMark"></div>
 
 <div class="panels">
   <div class="panel">
@@ -79,7 +76,6 @@
   var sourceEl   = document.getElementById("source");
   var resultEl   = document.getElementById("result");
   var statusEl   = document.getElementById("status");
-  var errorMark  = document.getElementById("errorMark");
   var btnRow     = document.getElementById("example-buttons");
   var suiteBtn   = document.getElementById("run-suite");
   var suiteEl    = document.getElementById("suite");
@@ -93,14 +89,10 @@
   function setStatus(valid, text) {
     statusEl.textContent = text || "";
     statusEl.className = valid ? "valid" : "invalid";
-    errorMark.style.display = "none";
   }
 
   function parseNow() {
     var src = sourceEl.value;
-
-    /* Clear any previous error markers */
-    sourceEl.title = "";
 
     if (!src.trim()) {
       resultEl.textContent = "";
@@ -114,28 +106,17 @@
       headers: { "Content-Type": "text/plain" },
       body: src
     }).then(function(resp) {
-      if (resp.ok) {
-        return resp.json();
-      } else {
-        return resp.json().then(function(err) {
-          err._raw = true;
-          throw err;
-        });
-      }
+      return resp.json();
     }).then(function(data) {
-      if (data && data._raw) {
-        lastError = { line: data.line, col: data.col, message: data.msg || data.error };
-        showResultError(lastError);
-      } else {
+      if (data.ok) {
         lastError = null;
         resultEl.textContent = JSON.stringify(data.value, null, 2);
         setStatus(true, "Valid TOML");
+      } else {
+        lastError = { line: data.line, col: data.col, message: data.msg };
+        showResultError(lastError);
       }
-    }).catch(function(err) {
-      if (!err || !err._raw) return;
-      lastError = { line: err.line, col: err.col, message: err.msg || err.error };
-      showResultError(lastError);
-    });
+    }).catch(function() {});
   }
 
   function showResultError(err) {
@@ -151,9 +132,6 @@
 
     resultEl.textContent = display;
     setStatus(false, "Line " + err.line + ", column " + col + ": " + err.message);
-
-    errorMark.style.display = "block";
-    errorMark.textContent = "Line " + err.line + ", column " + err.col + ": " + err.message;
   }
 
   function scheduleParse() {
@@ -167,7 +145,7 @@
   statusEl.addEventListener("click", function() {
     if (!lastError) return;
     var pos = lineColToIndex(sourceEl.value, lastError.line, lastError.col);
-    sourceEl.setSelectionRange(pos, pos);
+    sourceEl.setSelectionRange(pos, pos + 1);
     sourceEl.focus();
   });
 
@@ -208,6 +186,7 @@
       examples.forEach(function(ex) {
         var btn = document.createElement("button");
         btn.textContent = ex.name || "Unnamed";
+        btn.setAttribute("data-example", ex.name || "");
         btn.addEventListener("click", function() {
           sourceEl.value = ex.toml || "";
           scheduleParse();
